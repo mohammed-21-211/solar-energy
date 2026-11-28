@@ -1,149 +1,85 @@
 import { useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { useAuth } from '../context/AuthContext'
+import { Link, Navigate, useLocation } from 'react-router-dom'
 import toast from 'react-hot-toast'
+import { useAuth } from '../context/AuthContext'
+import AuthLayout from '../components/site/AuthLayout'
+import PasswordInput from '../components/site/PasswordInput'
+import { Field, Input } from '../components/ui/Field'
+import Button from '../components/ui/Button'
+import { MIN_PASSWORD, validateRegister, type RegisterErrors, type RegisterForm } from '../lib/authValidation'
 
 export default function Register() {
-  const { signUp } = useAuth()
-  const navigate = useNavigate()
+  const { signUp, user } = useAuth()
+  const location = useLocation()
+  const from = (location.state as { from?: { pathname: string } } | null)?.from?.pathname ?? '/'
 
-  const [form, setForm] = useState({ fullName: '', email: '', phone: '', password: '', confirm: '' })
-  const [showPassword, setShowPassword] = useState(false)
+  const [form, setForm] = useState<RegisterForm>({ fullName: '', email: '', phone: '', password: '', confirm: '' })
+  const [errors, setErrors] = useState<RegisterErrors>({})
+  const [submitted, setSubmitted] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
+  const [awaitingConfirm, setAwaitingConfirm] = useState(false)
 
-  const update = (field: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
-    setForm(prev => ({ ...prev, [field]: e.target.value }))
+  if (user) return <Navigate to={from} replace />
+
+  const set = (k: keyof RegisterForm) => (v: string) => {
+    const next = { ...form, [k]: v }
+    setForm(next)
+    if (submitted) setErrors(validateRegister(next))
+  }
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    if (!form.fullName || !form.email || !form.password) { toast.error('يرجى ملء الحقول المطلوبة'); return }
-    if (form.password.length < 6) { toast.error('كلمة المرور يجب أن تكون 6 أحرف على الأقل'); return }
-    if (form.password !== form.confirm) { toast.error('كلمتا المرور غير متطابقتين'); return }
+    setSubmitted(true)
+    const errs = validateRegister(form)
+    setErrors(errs)
+    if (Object.keys(errs).length) return
 
     setIsLoading(true)
-    const { error } = await signUp(form.email, form.password, form.fullName, form.phone || undefined)
+    const { error } = await signUp(form.email.trim(), form.password, form.fullName.trim(), form.phone.trim() || undefined)
     setIsLoading(false)
 
     if (error) {
-      if (error.includes('already registered')) toast.error('هذا البريد الإلكتروني مسجّل مسبقاً')
-      else toast.error(error)
-    } else {
-      toast.success('تم إنشاء حسابك بنجاح! أهلاً بك')
-      navigate('/')
+      setErrors({ form: /already registered|already exists/i.test(error) ? 'هذا البريد مسجّل مسبقاً. سجّل دخولك أو استعد كلمة المرور.' : `تعذّر إنشاء الحساب: ${error}` })
+      return
     }
+    // إن أنشأ Supabase جلسة فوراً، يتحول المستخدم تلقائياً (if (user) أعلاه).
+    // وإن كان تفعيل البريد مطلوباً فلا جلسة — نعرض رسالة التفعيل.
+    toast.success('أُنشئ حسابك')
+    setAwaitingConfirm(true)
+  }
+
+  if (awaitingConfirm) {
+    return (
+      <AuthLayout title="تحقق من بريدك" subtitle="أرسلنا رابط تفعيل إلى بريدك الإلكتروني. افتحه ثم سجّل دخولك.">
+        <Link to="/login" className="font-bold text-primary-600 hover:underline">الذهاب إلى تسجيل الدخول</Link>
+      </AuthLayout>
+    )
   }
 
   return (
-    <div className="min-h-screen flex bg-paper animate-fade-in">
-
-      <aside className="hidden lg:flex lg:w-1/2 bg-ink text-ivory relative overflow-hidden">
-        <div className="absolute inset-0 opacity-20">
-          <div className="absolute top-1/4 -left-32 w-96 h-96 rounded-full border border-sun-500/40" />
-          <div className="absolute -bottom-32 right-1/4 w-[500px] h-[500px] rounded-full border border-sun-500/20" />
-        </div>
-        <div className="relative flex flex-col justify-between p-12 xl:p-16 w-full">
-          <Link to="/" className="flex items-center gap-3">
-            <img src="/sun.svg" alt="" className="w-10 h-10" />
-            <div>
-              <p className="font-serif font-bold text-lg">شمس سوريا</p>
-              <p className="text-[10px] uppercase tracking-widest text-sand-400">Shams Syria · Solar</p>
-            </div>
-          </Link>
-
-          <div>
-            <p className="eyebrow text-sun-400 mb-6">— انضمّ إلينا</p>
-            <h2 className="display-serif text-5xl xl:text-6xl text-ivory mb-6 leading-[1.05]">
-              ابدأ رحلتك<br />
-              نحو <span className="text-sun-400">طاقة نظيفة.</span>
-            </h2>
-            <p className="text-sand-300 leading-relaxed max-w-md">
-              احفظ حسابات الطاقة، تابع طلباتك،
-              وكن جزءاً من مستقبل طاقوي أنظف.
-            </p>
-          </div>
-
-          <p className="text-xs text-sand-500">© شمس سوريا · للطاقة الشمسيّة</p>
-        </div>
-      </aside>
-
-      <main className="flex-1 flex items-center justify-center px-6 py-12">
-        <div className="w-full max-w-md">
-          <div className="lg:hidden text-center mb-10">
-            <Link to="/" className="inline-flex items-center gap-3">
-              <img src="/sun.svg" alt="" className="w-10 h-10" />
-              <span className="font-serif font-bold text-xl text-ink">شمس سوريا</span>
-            </Link>
-          </div>
-
-          <p className="eyebrow mb-3">— حساب جديد</p>
-          <h1 className="display-serif text-4xl text-ink mb-3">انضمّ إلى عائلتنا.</h1>
-          <p className="text-sand-600 text-sm mb-8">لديك حساب بالفعل؟ <Link to="/login" className="link">سجّل دخولك</Link></p>
-
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="label-field">الاسم الكامل *</label>
-              <input type="text" value={form.fullName} onChange={update('fullName')} placeholder="محمد أحمد" className="input-field" required />
-            </div>
-
-            <div>
-              <label className="label-field">البريد الإلكتروني *</label>
-              <input type="email" value={form.email} onChange={update('email')} placeholder="example@email.com" dir="ltr" className="input-field" required />
-            </div>
-
-            <div>
-              <label className="label-field">الهاتف (اختياري)</label>
-              <input type="tel" value={form.phone} onChange={update('phone')} placeholder="+963 XXX XXX XXX" dir="ltr" className="input-field" />
-            </div>
-
-            <div>
-              <label className="label-field">كلمة المرور *</label>
-              <div className="relative">
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  value={form.password}
-                  onChange={update('password')}
-                  placeholder="٦ أحرف على الأقل"
-                  className="input-field pl-12"
-                  required
-                />
-                <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute left-3 top-1/2 -translate-y-1/2 text-sand-400 hover:text-ink text-xs uppercase tracking-wider font-bold">
-                  {showPassword ? 'إخفاء' : 'إظهار'}
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <label className="label-field">تأكيد كلمة المرور *</label>
-              <input
-                type={showPassword ? 'text' : 'password'}
-                value={form.confirm}
-                onChange={update('confirm')}
-                placeholder="أعد كتابة كلمة المرور"
-                className={`input-field ${form.confirm && form.confirm !== form.password ? 'border-red-400 focus:border-red-500 focus:ring-red-500' : ''}`}
-                required
-              />
-              {form.confirm && form.confirm !== form.password && (
-                <p className="text-xs text-red-600 mt-1.5">كلمتا المرور غير متطابقتين</p>
-              )}
-            </div>
-
-            <button type="submit" disabled={isLoading} className="btn-primary w-full py-3.5 mt-3">
-              {isLoading ? (
-                <span className="flex items-center justify-center gap-2">
-                  <span className="w-4 h-4 border-2 border-ivory/30 border-t-ivory rounded-full animate-spin" />
-                  جاري إنشاء الحساب...
-                </span>
-              ) : 'إنشاء الحساب'}
-            </button>
-          </form>
-
-          <p className="text-center mt-8">
-            <Link to="/" className="text-xs text-sand-500 hover:text-ink transition-colors">
-              ← العودة إلى الموقع
-            </Link>
-          </p>
-        </div>
-      </main>
-    </div>
+    <AuthLayout
+      title="إنشاء حساب"
+      subtitle={<>لديك حساب؟ <Link to="/login" state={location.state} className="font-bold text-primary-600 hover:underline">سجّل دخولك</Link></>}
+    >
+      <form noValidate onSubmit={handleSubmit} className="space-y-5">
+        {errors.form && <p role="alert" className="rounded-lg bg-danger-50 border border-danger-200 px-4 py-3 text-sm text-danger-700">{errors.form}</p>}
+        <Field label="الاسم الكامل" required error={errors.fullName}>
+          <Input autoComplete="name" value={form.fullName} onChange={e => set('fullName')(e.target.value)} />
+        </Field>
+        <Field label="البريد الإلكتروني" required error={errors.email}>
+          <Input type="email" autoComplete="email" dir="ltr" value={form.email} onChange={e => set('email')(e.target.value)} placeholder="name@example.com" />
+        </Field>
+        <Field label="رقم الهاتف" error={errors.phone} hint="اختياري — يسهّل التواصل بشأن طلباتك">
+          <Input type="tel" inputMode="tel" autoComplete="tel" dir="ltr" value={form.phone} onChange={e => set('phone')(e.target.value)} placeholder="09XX XXX XXX" />
+        </Field>
+        <Field label="كلمة المرور" required error={errors.password} hint={`${MIN_PASSWORD} أحرف على الأقل`}>
+          <PasswordInput autoComplete="new-password" value={form.password} onChange={e => set('password')(e.target.value)} />
+        </Field>
+        <Field label="تأكيد كلمة المرور" required error={errors.confirm}>
+          <PasswordInput autoComplete="new-password" value={form.confirm} onChange={e => set('confirm')(e.target.value)} />
+        </Field>
+        <Button type="submit" size="lg" className="w-full" loading={isLoading}>إنشاء الحساب</Button>
+      </form>
+    </AuthLayout>
   )
 }

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { supabase, ORGANIZATION_ID } from '../supabase/client'
 import type { ApplianceInput, SolarCalculationInput, SolarCalculationResult, SavedCalculation } from '../types'
 import { useAuth } from '../context/AuthContext'
@@ -96,7 +96,7 @@ export function useSolarCalculator() {
   }
 
   // جلب الحسابات المحفوظة
-  const fetchSavedCalculations = async () => {
+  const fetchSavedCalculations = useCallback(async () => {
     if (!user) return
     setIsLoadingSaved(true)
 
@@ -109,7 +109,7 @@ export function useSolarCalculator() {
 
     if (!error) setSavedCalculations((data as unknown as SavedCalculation[]) ?? [])
     setIsLoadingSaved(false)
-  }
+  }, [user])
 
   // حذف حساب محفوظ
   const deleteCalculation = async (id: string) => {

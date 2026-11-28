@@ -1,295 +1,327 @@
-import { Link } from 'react-router-dom'
+import { useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import {
+  ArrowLeft, Building2, Calculator as CalculatorIcon, ClipboardList, Factory, Home as HomeIcon,
+  Minus, PackageCheck, Plus, Sprout, Wrench, HardHat, type LucideIcon,
+} from 'lucide-react'
 import { useFeaturedProducts } from '../hooks/useProducts'
-import ProductCard from '../components/ProductCard'
-import Loader from '../components/Loader'
-import sun2 from '../assets/sun-2.jpeg'
+import { COMMON_APPLIANCES } from '../hooks/useSolarCalculator'
+import { useCompany } from '../context/CompanyContext'
+import { whatsappUrl } from '../lib/whatsapp'
+import { formatNumber, formatUnit } from '../lib/format'
+import ProductCard, { ProductGridSkeleton } from '../components/ProductCard'
+import SectionHeading from '../components/site/SectionHeading'
+import WhatsAppIcon from '../components/site/WhatsAppIcon'
+import { buttonClasses } from '../components/ui/buttonStyles'
+import { EmptyState, ErrorState } from '../components/ui/States'
+import Button from '../components/ui/Button'
+import { cn } from '../lib/cn'
+import type { CalculatorPrefill } from './Calculator'
+import installPhoto from '../assets/sun-2.jpeg'
+
 // ======================================================
-// الصفحة الرئيسية — تصميم تحريري دافئ (Warm Editorial)
+// الصفحة الرئيسية — المحتوى من إعدادات الشركة (CompanyContext)
+// لا أرقام إنجاز ولا شهادات ثابتة: قسم الأرقام يظهر فقط إن أدخلها المدير.
 // ======================================================
+
+const SOLUTION_ICONS: Record<string, LucideIcon> = {
+  residential: HomeIcon, agricultural: Sprout, commercial: Building2, industrial: Factory,
+}
+const SERVICE_ICONS: Record<string, LucideIcon> = {
+  study: ClipboardList, supply: PackageCheck, install: HardHat, maintenance: Wrench,
+}
+
+const STEPS = [
+  { title: 'تواصل وحصر الأحمال', desc: 'نتعرّف على أجهزتك وساعات تشغيلها، أو تستخدم الحاسبة.' },
+  { title: 'عرض منظومة مناسبة', desc: 'نقترح المكوّنات والسعة بناءً على الاستهلاك الفعلي.' },
+  { title: 'التوريد والتركيب', desc: 'نورّد المعدات ونركّبها ونختبر المنظومة قبل التسليم.' },
+  { title: 'المتابعة', desc: 'صيانة دورية ودعم عند الحاجة.' },
+]
 
 export default function Home() {
-  const { products, isLoading } = useFeaturedProducts()
+  const company = useCompany()
+  const consultUrl = whatsappUrl(company.whatsapp, `مرحباً ${company.name}، أرغب بطلب استشارة لمنظومة طاقة شمسية.`)
 
   return (
-    <div className="animate-fade-in">
+    <>
+      <Hero consultUrl={consultUrl} />
+      <Solutions />
+      <FeaturedProducts />
+      <CalculatorPreview />
+      <Services />
+      <About />
+      <HowWeWork />
+      <ContactCta consultUrl={consultUrl} />
+    </>
+  )
+}
 
-      {/* ============================================ */}
-      {/* البطل (Hero) — افتتاحية تحريرية              */}
-      {/* ============================================ */}
-      <section className="relative bg-paper-warm overflow-hidden">
-        <div className="container-app px-5 sm:px-8 lg:px-12 pt-16 lg:pt-24 pb-20 lg:pb-32">
-
-          {/* شريط علوي تحريري */}
-          <div className="flex items-center gap-4 mb-12 text-xs uppercase tracking-widest text-sand-500">
-            <span className="h-px w-12 bg-sand-300" />
-            <span>شمس سوريا</span>
-            <span className="h-px flex-1 bg-sand-300" />
-          </div>
-
-          <div className="grid lg:grid-cols-12 gap-12 lg:gap-16 items-end">
-
-            {/* العنوان الكبير */}
-            <div className="lg:col-span-7">
-              <p className="eyebrow mb-6">— ملف خاص · الطاقة الشمسية في سوريا</p>
-
-              <h1 className="display-serif text-5xl sm:text-6xl lg:text-7xl xl:text-8xl text-ink mb-8">
-                طاقة الشمس،
-                <br />
-                <span className="text-sun-500">حِرفة</span> سوريّة
-                <br />
-                <span className="italic text-sand-600">للمستقبل.</span>
-              </h1>
-
-              <p className="text-lg text-sand-600 leading-relaxed max-w-xl mb-10">
-                نختار لك ألواحاً وبطاريات وإنفرترات بعناية الصائغ —
-                لتنال استقلاليّة كهربائية حقيقية لمنزلك أو منشأتك،
-                على مدار العام.
-              </p>
-
-              <div className="flex flex-col sm:flex-row gap-3">
-                <Link to="/shop" className="btn-primary text-base px-8 py-3.5">
-                  تصفّح المتجر
-                </Link>
-                <Link to="/calculator" className="btn-secondary text-base px-8 py-3.5">
-                  احسب منظومتك
-                </Link>
-              </div>
-            </div>
-
-            {/* الصورة + البطاقات الجانبية */}
-            <div className="lg:col-span-5">
-              <div className="relative">
-                <div className="relative aspect-[4/5] overflow-hidden rounded-lg border border-sand-200">
-                  <img
-                    src="https://images.unsplash.com/photo-1509391366360-2e959784a276?w=900&q=80&auto=format&fit=crop"
-                    alt="ألواح طاقة شمسية"
-                    className="w-full h-full object-cover"
-                  />
-                  {/* علامة تحريرية على الصورة */}
-                  <div className="absolute bottom-4 right-4 bg-ivory/95 backdrop-blur px-3 py-1.5 rounded">
-                    <p className="text-[10px] uppercase tracking-widest text-sand-500">صورة</p>
-                    <p className="text-xs font-bold text-ink">منظومة سكنية · </p>
-                  </div>
-                </div>
-
-                {/* بطاقة الكفاءة */}
-                <div className="absolute -bottom-6 -right-6 bg-ivory border border-sand-200 rounded-lg p-4 max-w-[170px] shadow-whisper hidden sm:block">
-                  <p className="text-[10px] uppercase tracking-widest text-sand-500 mb-1">الكفاءة</p>
-                  <p className="font-serif font-bold text-ink text-3xl leading-none nums">+95<span className="text-sun-500">٪</span></p>
-                  <p className="text-xs text-sand-600 mt-2">معدّل تحويل الإنفرتر</p>
-                </div>
-
-                {/* بطاقة الضمان */}
-                <div className="absolute -top-6 -left-6 bg-ink text-ivory rounded-lg p-4 max-w-[170px] hidden sm:block">
-                  <p className="text-[10px] uppercase tracking-widest text-sand-400 mb-1">ضمان</p>
-                  <p className="font-serif font-bold text-ivory text-3xl leading-none nums">٢٥ <span className="text-sun-400 text-xl">سنة</span></p>
-                  <p className="text-xs text-sand-300 mt-2">على أداء الألواح</p>
-                </div>
-              </div>
-            </div>
+// ---------- ① البطل ----------
+function Hero({ consultUrl }: { consultUrl: string | null }) {
+  const company = useCompany()
+  return (
+    <section className="bg-surface border-b border-line">
+      <div className="site-container py-10 sm:py-16 lg:py-20 grid gap-10 lg:grid-cols-2 lg:items-center">
+        <div>
+          <p className="inline-flex items-center gap-2 rounded-full bg-primary-50 text-primary-700 px-3 py-1 text-sm font-medium mb-5">
+            <span className="w-2 h-2 rounded-full bg-accent-400" aria-hidden />
+            {company.tagline}
+          </p>
+          <h1 className="text-[2rem] leading-tight sm:text-5xl sm:leading-tight font-extrabold text-fg">{company.heroTitle}</h1>
+          <p className="mt-5 text-lg text-fg-muted leading-relaxed max-w-xl">{company.heroSubtitle}</p>
+          <div className="mt-8 flex flex-col sm:flex-row gap-3">
+            <Link to="/calculator" className={buttonClasses('primary', 'lg')}>
+              <CalculatorIcon className="w-5 h-5" aria-hidden />
+              احسب منظومتك
+            </Link>
+            {consultUrl ? (
+              <a href={consultUrl} target="_blank" rel="noopener noreferrer" className={buttonClasses('secondary', 'lg')}>
+                <WhatsAppIcon className="w-5 h-5 text-success-600" />
+                تواصل عبر واتساب
+              </a>
+            ) : (
+              <Link to="/shop" className={buttonClasses('secondary', 'lg')}>تصفّح المنتجات</Link>
+            )}
           </div>
         </div>
-      </section>
-
-      {/* ============================================ */}
-      {/* شريط الإحصائيات — على خلفية داكنة             */}
-      {/* ============================================ */}
-      <section className="bg-ink text-ivory">
-        <div className="container-app px-5 sm:px-8 lg:px-12 py-14">
-          <div className="grid grid-cols-2 md:grid-cols-4 divide-x divide-x-reverse divide-sand-700/40">
-            {[
-              { value: '+٥٠٠', label: 'عميل راضٍ' },
-              { value: '+١٠٠٠', label: 'منظومة مركّبة' },
-              { value: '٠٣', label: 'سنوات من الخبرة' },
-              { value: '٢٤/٧', label: 'دعم فنّي مستمر' },
-            ].map(stat => (
-              <div key={stat.label} className="px-6 first:pr-0 last:pl-0">
-                <p className="font-serif font-bold text-4xl lg:text-5xl text-ivory leading-none mb-2 nums">{stat.value}</p>
-                <p className="text-sand-400 text-xs uppercase tracking-widest">{stat.label}</p>
-              </div>
-            ))}
+        <div className="relative">
+          <div className="aspect-[4/3] rounded-2xl overflow-hidden border border-line bg-neutral-100">
+            <img
+              src="https://images.unsplash.com/photo-1509391366360-2e959784a276?w=1000&q=75&auto=format&fit=crop"
+              alt="ألواح طاقة شمسية مركّبة على سطح"
+              className="w-full h-full object-cover"
+            />
           </div>
         </div>
-      </section>
+      </div>
+    </section>
+  )
+}
 
-      {/* ============================================ */}
-      {/* المنتجات المميزة — شبكة تحريريّة              */}
-      {/* ============================================ */}
-      <section className="section-padding">
-        <div className="container-app">
-          {/* عنوان القسم */}
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-14">
-            <div className="max-w-xl">
-              <p className="eyebrow mb-4">— مختارات المحرّر</p>
-              <h2 className="display-serif text-4xl lg:text-5xl text-ink mb-4">
-                المنتجات المُميَّزة
-              </h2>
-              <p className="text-sand-600 leading-relaxed">
-                مختارة بعناية من أحدث ما يقدّمه السوق العالمي،
-                بمواصفات تليق بالظروف السورية.
-              </p>
-            </div>
-            <Link to="/shop" className="text-sun-600 font-medium hover:text-sun-700 transition-colors text-sm self-start md:self-end whitespace-nowrap">
-              عرض الكلّ ←
+// ---------- ② الحلول ----------
+function Solutions() {
+  const { solutions } = useCompany()
+  if (solutions.length === 0) return null
+  return (
+    <section id="solutions" className="site-section scroll-mt-20">
+      <div className="site-container">
+        <SectionHeading eyebrow="الحلول" title="منظومات لكل استخدام" description="نصمّم المنظومة حسب طبيعة الاستهلاك، لا حسب قالب جاهز." />
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {solutions.map(s => {
+            const Icon = SOLUTION_ICONS[s.key] ?? HomeIcon
+            return (
+              <article key={s.key} className="bg-surface border border-line rounded-xl p-5">
+                <span className="w-11 h-11 rounded-xl bg-primary-50 text-primary-600 flex items-center justify-center mb-4" aria-hidden>
+                  <Icon className="w-6 h-6" />
+                </span>
+                <h3 className="text-lg font-bold text-fg">{s.title}</h3>
+                <p className="mt-2 text-sm text-fg-muted leading-relaxed">{s.description}</p>
+              </article>
+            )
+          })}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+// ---------- ③ منتجات مميزة ----------
+function FeaturedProducts() {
+  const { products, isLoading, error } = useFeaturedProducts()
+  return (
+    <section className="site-section bg-surface border-y border-line">
+      <div className="site-container">
+        <SectionHeading
+          eyebrow="المنتجات"
+          title="منتجات مميزة"
+          action={
+            <Link to="/shop" className="inline-flex items-center gap-1.5 text-sm font-bold text-primary-600 hover:text-primary-700">
+              كل المنتجات <ArrowLeft className="w-4 h-4" aria-hidden />
+            </Link>
+          }
+        />
+        {isLoading ? (
+          <ProductGridSkeleton count={3} />
+        ) : error ? (
+          <ErrorState title="تعذّر تحميل المنتجات" />
+        ) : products.length === 0 ? (
+          <EmptyState
+            title="لا توجد منتجات مميزة حالياً"
+            description="تصفّح الكتالوج الكامل لمعرفة المنتجات المتوفرة."
+            action={<Link to="/shop" className={buttonClasses('secondary')}>تصفّح المنتجات</Link>}
+          />
+        ) : (
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {products.map(p => <ProductCard key={p.id} product={p} />)}
+          </div>
+        )}
+      </div>
+    </section>
+  )
+}
+
+// ---------- ④ معاينة الحاسبة ----------
+// أجهزة شائعة يختار الزائر عددها، ثم تُفتح الحاسبة بهذه القيم
+const QUICK_APPLIANCES = ['ثلاجة', 'تلفزيون LED', 'إضاءة LED (لمبة)', 'مروحة سقف', 'غسالة ملابس', 'مكيف هواء (1.5 حصان)']
+
+function CalculatorPreview() {
+  const navigate = useNavigate()
+  const [counts, setCounts] = useState<Record<string, number>>({ 'ثلاجة': 1, 'تلفزيون LED': 1, 'إضاءة LED (لمبة)': 6 })
+  const items = COMMON_APPLIANCES.filter(a => QUICK_APPLIANCES.includes(a.name))
+  const total = Object.values(counts).reduce((a, b) => a + b, 0)
+
+  const change = (name: string, delta: number) =>
+    setCounts(prev => ({ ...prev, [name]: Math.max(0, Math.min(50, (prev[name] ?? 0) + delta)) }))
+
+  const open = () => {
+    const prefill: CalculatorPrefill = {
+      appliances: items.filter(a => (counts[a.name] ?? 0) > 0).map(a => ({ ...a, quantity: counts[a.name] })),
+    }
+    navigate('/calculator', { state: prefill })
+  }
+
+  return (
+    <section className="site-section">
+      <div className="site-container grid gap-8 lg:grid-cols-5 lg:items-center">
+        <div className="lg:col-span-2">
+          <SectionHeading
+            className="mb-0 sm:mb-0"
+            eyebrow="الحاسبة الشمسية"
+            title="كم منظومة تحتاج؟"
+            description="اختر أجهزتك الأساسية وعددها، ثم أكمل التفاصيل في الحاسبة لتحصل على عدد الألواح وسعة البطاريات وحجم الإنفرتر."
+          />
+        </div>
+        <div className="lg:col-span-3 bg-surface border border-line rounded-2xl p-4 sm:p-6">
+          <ul className="grid gap-2 sm:grid-cols-2">
+            {items.map(a => {
+              const n = counts[a.name] ?? 0
+              return (
+                <li key={a.name} className={cn('flex items-center justify-between gap-3 rounded-xl border px-3 py-2', n > 0 ? 'border-primary-300 bg-primary-50' : 'border-line')}>
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium text-fg truncate">{a.name}</span>
+                    <span className="block text-xs text-fg-muted nums" dir="ltr">{formatUnit(a.watts, 'W', 0)}</span>
+                  </span>
+                  <span className="flex items-center gap-1 flex-shrink-0">
+                    <button type="button" onClick={() => change(a.name, -1)} disabled={n === 0} className="icon-btn w-9 h-9 p-0" aria-label={`إنقاص ${a.name}`}>
+                      <Minus className="w-4 h-4" aria-hidden />
+                    </button>
+                    <span className="w-6 text-center font-bold text-fg nums" aria-live="polite">{formatNumber(n, 0)}</span>
+                    <button type="button" onClick={() => change(a.name, 1)} className="icon-btn w-9 h-9 p-0" aria-label={`زيادة ${a.name}`}>
+                      <Plus className="w-4 h-4" aria-hidden />
+                    </button>
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+          <Button size="lg" className="w-full mt-4" onClick={open} disabled={total === 0} icon={<CalculatorIcon className="w-5 h-5" aria-hidden />}>
+            أكمل في الحاسبة
+          </Button>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+// ---------- ⑤ الخدمات ----------
+function Services() {
+  const { services } = useCompany()
+  if (services.length === 0) return null
+  return (
+    <section className="site-section bg-surface border-y border-line">
+      <div className="site-container">
+        <SectionHeading eyebrow="الخدمات" title="من الدراسة حتى الصيانة" />
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {services.map(s => {
+            const Icon = SERVICE_ICONS[s.key] ?? Wrench
+            return (
+              <article key={s.key} className="rounded-xl border border-line p-5">
+                <Icon className="w-6 h-6 text-accent-700 mb-3" aria-hidden />
+                <h3 className="font-bold text-fg">{s.title}</h3>
+                <p className="mt-2 text-sm text-fg-muted leading-relaxed">{s.description}</p>
+              </article>
+            )
+          })}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+// ---------- ⑥ عن الشركة + أرقام (فقط إن أدخلها المدير) ----------
+function About() {
+  const company = useCompany()
+  return (
+    <section className="site-section">
+      <div className="site-container grid gap-8 lg:grid-cols-2 lg:items-center">
+        <div className="aspect-[16/10] rounded-2xl overflow-hidden border border-line bg-neutral-100 order-last lg:order-first">
+          <img src={installPhoto} alt="" loading="lazy" className="w-full h-full object-cover" />
+        </div>
+        <div>
+          <SectionHeading className="mb-0 sm:mb-0" eyebrow="من نحن" title={company.name} description={company.about} />
+          {company.stats.length > 0 && (
+            <dl className="mt-8 grid grid-cols-2 gap-4">
+              {company.stats.map(s => (
+                <div key={s.label} className="rounded-xl bg-surface border border-line p-4">
+                  <dt className="text-sm text-fg-muted">{s.label}</dt>
+                  <dd className="mt-1 text-2xl font-extrabold text-fg nums">{s.value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          <Link to="/contact" className="mt-6 inline-flex items-center gap-1.5 text-sm font-bold text-primary-600 hover:text-primary-700">
+            المزيد عنّا وطرق التواصل <ArrowLeft className="w-4 h-4" aria-hidden />
+          </Link>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+// ---------- ⑦ كيف نعمل ----------
+function HowWeWork() {
+  return (
+    <section className="site-section bg-surface border-y border-line">
+      <div className="site-container">
+        <SectionHeading eyebrow="كيف نعمل" title="أربع خطوات واضحة" align="center" />
+        <ol className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {STEPS.map((s, i) => (
+            <li key={s.title} className="rounded-xl border border-line p-5">
+              <span className="w-9 h-9 rounded-full bg-accent-400 text-neutral-900 font-extrabold flex items-center justify-center nums mb-4" aria-hidden>{formatNumber(i + 1, 0)}</span>
+              <h3 className="font-bold text-fg">{s.title}</h3>
+              <p className="mt-2 text-sm text-fg-muted leading-relaxed">{s.desc}</p>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </section>
+  )
+}
+
+// ---------- ⑧ دعوة للتواصل ----------
+function ContactCta({ consultUrl }: { consultUrl: string | null }) {
+  return (
+    <section className="site-section">
+      <div className="site-container">
+        {/* on-night: يثبّت قيم الوضع الفاتح ⇒ أخضر داكن في الوضعين (نص أبيض 7.96:1) */}
+        <div className="on-night rounded-2xl bg-primary-500 px-6 py-10 sm:px-12 sm:py-14 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
+          <div className="max-w-xl">
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-white">جاهز لتبدأ؟</h2>
+            <p className="mt-3 text-white/80 leading-relaxed">احسب احتياجك بالحاسبة، أو تواصل معنا مباشرة لدراسة منظومتك.</p>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-3">
+            {consultUrl && (
+              <a href={consultUrl} target="_blank" rel="noopener noreferrer" className={buttonClasses('accent', 'lg')}>
+                <WhatsAppIcon className="w-5 h-5" />
+                اطلب استشارة
+              </a>
+            )}
+            <Link to={consultUrl ? '/calculator' : '/contact'} className={buttonClasses('secondary', 'lg', 'bg-transparent text-white border-white/40 hover:bg-white/10 hover:border-white/60')}>
+              {consultUrl ? 'جرّب الحاسبة' : 'تواصل معنا'}
             </Link>
           </div>
-
-          {isLoading ? (
-            <Loader text="جاري التحميل..." />
-          ) : products.length === 0 ? (
-            <div className="text-center py-20 border border-sand-200 rounded-lg bg-ivory">
-              <p className="text-sand-500 mb-4">لا توجد منتجات مميّزة حالياً</p>
-              <Link to="/shop" className="btn-secondary text-sm">تصفّح كلّ المنتجات</Link>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-              {products.map(product => (
-                <ProductCard key={product.id} product={product} />
-              ))}
-            </div>
-          )}
         </div>
-      </section>
-
-      {/* ============================================ */}
-      {/* لماذا الطاقة الشمسية — نص + قائمة              */}
-      {/* ============================================ */}
-      <section className="bg-paper section-padding">
-        <div className="container-app">
-          <div className="grid lg:grid-cols-12 gap-16">
-            {/* النص الافتتاحي */}
-            <div className="lg:col-span-5">
-              <p className="eyebrow mb-4">— لماذا الآن؟</p>
-              <h2 className="display-serif text-4xl lg:text-5xl text-ink mb-6">
-                سوريا أرضٌ
-                <br />
-                <span className="text-leaf-500">من شمس.</span>
-              </h2>
-              <p className="text-sand-600 leading-relaxed mb-4">
-                تتمتّع المناطق السورية بمعدّل إشعاع شمسي من
-                الأعلى عالمياً، يتراوح بين ٥ و٧ ساعات يوميّاً —
-                ميزة طبيعيّة تنتظر مَن يستثمرها بحكمة.
-              </p>
-              <p className="text-sand-600 leading-relaxed">
-                لا انقطاع. لا فواتير مفاجئة. لا قلق.
-                فقط طاقة نظيفة، تأتي كلّ صباح.
-              </p>
-            </div>
-
-            {/* قائمة المزايا */}
-            <div className="lg:col-span-7 space-y-px">
-              {[
-                {
-                  num: '٠١',
-                  title: 'استقلاليّة كهربائيّة كاملة',
-                  desc: 'لا انقطاعات. منظومتك تعمل حتى حين يكون التيار الرئيسي مقطوعاً، ليلاً ونهاراً.',
-                },
-                {
-                  num: '٠٢',
-                  title: 'توفير حقيقي وطويل الأمد',
-                  desc: 'بعد سنتين أو ثلاث، تحصل على طاقة شبه مجانية لعشرين سنة قادمة.',
-                },
-                {
-                  num: '٠٣',
-                  title: 'بيئة أنظف وأخفّ أثراً',
-                  desc: 'كلّ كيلواط شمسي يحلّ محلّ ٧٠٠ غرام من انبعاثات الكربون.',
-                },
-                {
-                  num: '٠٤',
-                  title: 'استثمار يرفع قيمة العقار',
-                  desc: 'المنازل المجهّزة بمنظومات شمسيّة ترتفع قيمتها بنسبة ٤–٧٪ في السوق.',
-                },
-              ].map((item, idx) => (
-                <article
-                  key={item.num}
-                  className={`flex gap-6 py-6 ${idx !== 0 ? 'border-t border-sand-200' : ''}`}
-                >
-                  <span className="font-serif text-3xl text-sun-500 nums leading-none mt-1">{item.num}</span>
-                  <div className="flex-1">
-                    <h3 className="font-serif text-xl text-ink mb-2">{item.title}</h3>
-                    <p className="text-sand-600 text-sm leading-relaxed">{item.desc}</p>
-                  </div>
-                </article>
-              ))}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ============================================ */}
-      {/* كيف تعمل المنظومة — أربع خطوات                */}
-      {/* ============================================ */}
-      <section className="section-padding">
-        <div className="container-app">
-          <div className="text-center max-w-2xl mx-auto mb-16">
-            <p className="eyebrow mb-4">— رحلة الطاقة</p>
-            <h2 className="display-serif text-4xl lg:text-5xl text-ink mb-4">
-              من الشمس إلى منزلك
-            </h2>
-            <p className="text-sand-600">أربع خطوات بسيطة، وحركة دؤوبة لا تتوقّف.</p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-px bg-sand-200 border border-sand-200 rounded-lg overflow-hidden">
-            {[
-              { num: '٠١', title: 'الشمس', desc: 'تُشرق وتُطلق إشعاعاً وفيراً على أراضينا', img: sun2 },
-              { num: '٠٢', title: 'الألواح', desc: 'تلتقط الفوتونات وتحوّلها لكهرباء DC', img: 'https://images.unsplash.com/photo-1509391366360-2e959784a276?w=600&q=80&auto=format&fit=crop' },
-              { num: '٠٣', title: 'الإنفرتر', desc: 'يحوّل التيار المستمرّ إلى تيار منزلي AC', img: 'https://images.unsplash.com/photo-1558618666-fcd25c85cd64?w=600&q=80&auto=format&fit=crop' },
-              { num: '٠٤', title: 'منزلك', desc: 'يستفيد من طاقة نظيفة، مجاناً، يوميّاً', img: 'https://images.unsplash.com/photo-1568605114967-8130f3a36994?w=600&q=80&auto=format&fit=crop' },
-            ].map((step) => (
-              <div key={step.num} className="bg-ivory">
-                <div className="aspect-[4/3] overflow-hidden bg-paper">
-                  <img src={step.img} alt={step.title} className="w-full h-full object-cover hover:scale-105 transition-transform duration-700" />
-                </div>
-                <div className="p-6">
-                  <div className="flex items-baseline gap-3 mb-3">
-                    <span className="font-serif text-sun-500 text-2xl nums">{step.num}</span>
-                    <h3 className="font-serif text-xl text-ink">{step.title}</h3>
-                  </div>
-                  <p className="text-sm text-sand-600 leading-relaxed">{step.desc}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ============================================ */}
-      {/* دعوة للعمل — قسم تحريري داكن                   */}
-      {/* ============================================ */}
-      <section className="section-padding bg-paper">
-        <div className="container-app">
-          <div className="relative bg-ink text-ivory rounded-lg overflow-hidden">
-
-            {/* خطوط زخرفيّة في الخلفية */}
-            <div className="absolute inset-0 opacity-20">
-              <div className="absolute -top-20 -right-20 w-96 h-96 rounded-full border border-sun-500/30" />
-              <div className="absolute -bottom-32 -left-32 w-[500px] h-[500px] rounded-full border border-sun-500/20" />
-            </div>
-
-            <div className="relative px-8 lg:px-16 py-16 lg:py-24 grid lg:grid-cols-12 gap-10 items-center">
-              <div className="lg:col-span-7">
-                <p className="eyebrow text-sun-400 mb-5">— لا تعرف من أين تبدأ؟</p>
-                <h2 className="display-serif text-4xl lg:text-5xl text-ivory mb-6">
-                  استخدم الحاسبة الشمسيّة،
-                  <br />
-                  <span className="text-sun-400">في دقيقتين.</span>
-                </h2>
-                <p className="text-sand-300 text-lg leading-relaxed max-w-xl">
-                  أدخل أجهزتك الكهربائيّة، ودَع الحاسبة تخبرك
-                  تحديداً ماذا تحتاج: عدد الألواح، سعة البطاريات،
-                  وحجم الإنفرتر المناسب.
-                </p>
-              </div>
-              <div className="lg:col-span-5 flex justify-end">
-                <Link to="/calculator" className="inline-flex items-center justify-center gap-3 bg-sun-500 hover:bg-sun-600 text-ivory px-8 py-4 rounded-lg font-bold transition-colors group">
-                  <span>جرّب الحاسبة الآن</span>
-                  <span className="group-hover:translate-x-[-3px] transition-transform">←</span>
-                </Link>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-    </div>
+      </div>
+    </section>
   )
 }

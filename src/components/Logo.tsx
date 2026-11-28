@@ -1,48 +1,50 @@
-// مكوّن الشعار الموحّد — يستخدم sun.svg من مجلد public
+import { Sun } from 'lucide-react'
+import { useCompany } from '../context/CompanyContext'
+import { cn } from '../lib/cn'
+
+// ======================================================
+// الشعار — صورة الشركة إن وُجدت في الإعدادات، وإلا أيقونة شمس + الاسم.
+// (الملف القديم public/sun.svg حجمه 3.7MB وبخلفية بيضاء — لم يعد مستخدماً)
+// ======================================================
 
 interface LogoProps {
   size?: 'sm' | 'md' | 'lg'
   withText?: boolean
+  /** فاتح: للأقسام الداكنة */
   variant?: 'default' | 'light'
+  className?: string
 }
 
-export default function Logo({ size = 'md', withText = true, variant = 'default' }: LogoProps) {
-  const sizeMap = {
-    sm: { icon: 'w-8 h-8',  title: 'text-base', subtitle: 'text-[10px]' },
-    md: { icon: 'w-10 h-10', title: 'text-lg',   subtitle: 'text-xs' },
-    lg: { icon: 'w-16 h-16', title: 'text-2xl',  subtitle: 'text-sm' },
-  }
-  const s = sizeMap[size]
+const SIZES = {
+  sm: { box: 'w-8 h-8 rounded-lg', icon: 'w-[18px] h-[18px]', title: 'text-base', sub: 'text-[11px]' },
+  md: { box: 'w-10 h-10 rounded-xl', icon: 'w-[22px] h-[22px]', title: 'text-lg', sub: 'text-xs' },
+  lg: { box: 'w-14 h-14 rounded-2xl', icon: 'w-8 h-8', title: 'text-2xl', sub: 'text-sm' },
+}
+
+export default function Logo({ size = 'md', withText = true, variant = 'default', className }: LogoProps) {
+  const company = useCompany()
+  const s = SIZES[size]
+  const light = variant === 'light'
 
   return (
-    <div className="flex items-center gap-3 group">
-      {/* شعار الشمس من sun.svg */}
-      <img
-        src="/sun.svg"
-        alt="شمس سوريا"
-        className={`${s.icon} object-contain transition-transform duration-500 group-hover:rotate-45 flex-shrink-0`}
-      />
-
-      {/* النص — تحريري بحرف ضيق */}
-      {withText && (
-        <div className="leading-none">
-          <span
-            className={`font-serif font-bold ${s.title} block tracking-editorial ${
-              variant === 'light' ? 'text-ivory' : 'text-ink'
-            }`}
-          >
-            شمس سوريا
-          </span>
-          <span
-            className={`${s.subtitle} uppercase tracking-widest font-medium mt-1 inline-block ${
-              variant === 'light' ? 'text-sand-300' : 'text-sand-500'
-            }`}
-            style={{ letterSpacing: '0.18em' }}
-          >
-            Shams Syria · Solar
-          </span>
-        </div>
+    <span className={cn('inline-flex items-center gap-2.5', className)}>
+      {company.logoUrl ? (
+        <img src={company.logoUrl} alt="" className={cn(s.box, 'object-contain flex-shrink-0')} />
+      ) : (
+        <span className={cn(s.box, 'flex-shrink-0 flex items-center justify-center bg-primary-500 text-accent-400', light ? 'ring-1 ring-white/25' : 'dark:bg-primary-200')} aria-hidden>
+          <Sun className={s.icon} strokeWidth={2.25} />
+        </span>
       )}
-    </div>
+      {withText ? (
+        <span className="leading-tight">
+          <span className={cn('block font-extrabold', s.title, light ? 'text-white' : 'text-fg')}>{company.name}</span>
+          {company.tagline && (
+            <span className={cn('block font-medium', s.sub, light ? 'text-white/70' : 'text-fg-muted')}>{company.tagline}</span>
+          )}
+        </span>
+      ) : (
+        <span className="sr-only">{company.name}</span>
+      )}
+    </span>
   )
 }

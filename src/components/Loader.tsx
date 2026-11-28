@@ -10,14 +10,14 @@ export default function Loader({ size = 'md', text, fullPage = false }: LoaderPr
 
   const spinner = (
     <div className="flex flex-col items-center gap-4">
-      <div className={`${sizeMap[size]} animate-spin rounded-full border-2 border-sand-200 border-t-sun-500`} />
-      {text && <p className="text-sand-500 font-medium text-sm">{text}</p>}
+      <div className={`${sizeMap[size]} animate-spin rounded-full border-2 border-line border-t-sun-500`} />
+      {text && <p className="text-neutral-500 font-medium text-sm">{text}</p>}
     </div>
   )
 
   if (fullPage) {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-paper/80 backdrop-blur-sm">
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-bg/80 backdrop-blur-sm">
         {spinner}
       </div>
     )

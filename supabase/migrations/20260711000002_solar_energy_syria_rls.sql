@@ -31,6 +31,13 @@ DROP POLICY IF EXISTS "order_items_admin_all"   ON solar_energy_syria.order_item
 
 DROP POLICY IF EXISTS "calc_own_all"            ON solar_energy_syria.saved_calculations;
 
+-- السياسات الحالية أيضاً — ليصبح الترحيل قابلاً لإعادة التشغيل بأمان
+DROP POLICY IF EXISTS "products_org_admin_insert" ON solar_energy_syria.products;
+DROP POLICY IF EXISTS "products_org_admin_update" ON solar_energy_syria.products;
+DROP POLICY IF EXISTS "products_org_admin_delete" ON solar_energy_syria.products;
+DROP POLICY IF EXISTS "orders_org_admin_all"      ON solar_energy_syria.orders;
+DROP POLICY IF EXISTS "order_items_org_admin_all" ON solar_energy_syria.order_items;
+
 -- ------------------------------------------------------------
 -- 3) سياسات المنتجات
 -- ------------------------------------------------------------

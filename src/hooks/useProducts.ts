@@ -6,7 +6,7 @@ import type { Product, ProductCategory, ProductFilter } from '../types'
 // Hook لإدارة جلب وتصفية المنتجات من Supabase
 // ======================================================
 
-const DEFAULT_FILTER: ProductFilter = {
+export const DEFAULT_FILTER: ProductFilter = {
   category: 'all',
   minPrice: 0,
   maxPrice: 100_000_000,
@@ -79,6 +79,16 @@ export function useProducts(initialFilter?: Partial<ProductFilter>) {
   return { products, isLoading, error, filter, updateFilter, resetFilter, refetch: fetchProducts }
 }
 
+/** هل يختلف الفلتر عن الافتراضي؟ (للتفريق بين "لا نتائج للبحث" و"الكتالوج فارغ") */
+export function isFilterActive(filter: ProductFilter): boolean {
+  return (
+    filter.category !== DEFAULT_FILTER.category ||
+    filter.minPrice !== DEFAULT_FILTER.minPrice ||
+    filter.maxPrice !== DEFAULT_FILTER.maxPrice ||
+    filter.searchQuery.trim() !== ''
+  )
+}
+
 // Hook مصغّر لجلب المنتجات المميزة فقط (للصفحة الرئيسية)
 export function useFeaturedProducts() {
   const [products, setProducts] = useState<Product[]>([])
@@ -102,28 +112,59 @@ export function useFeaturedProducts() {
   return { products, isLoading, error }
 }
 
-// Hook لجلب منتج واحد بالـ ID
-export function useProduct(id: string) {
+// Hook لجلب منتج واحد بالـ ID — notFound عند عدم وجوده (بدل رسالة خطأ تقنية)
+export function useProduct(id: string | undefined) {
   const [product, setProduct] = useState<Product | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
-    if (!id) return
+    let cancelled = false
+    setIsLoading(true)
+    setError(null)
+    setProduct(null)
+    if (!id) { setIsLoading(false); return }
     supabase
       .from('products')
       .select('*')
       .eq('organization_id', ORGANIZATION_ID)
       .eq('id', id)
-      .single()
+      .maybeSingle()
       .then(({ data, error: err }) => {
-        if (err) setError(err.message)
-        else setProduct(data as Product)
+        if (cancelled) return
+        // معرّف بصيغة غير صالحة (ليس UUID) = منتج غير موجود
+        if (err && err.code !== '22P02') setError(err.message)
+        else setProduct((data as Product | null) ?? null)
         setIsLoading(false)
       })
-  }, [id])
+    return () => { cancelled = true }
+  }, [id, reloadKey])
 
-  return { product, isLoading, error }
+  const notFound = !isLoading && !error && !product
+  return { product, isLoading, error, notFound, refetch: () => setReloadKey(k => k + 1) }
+}
+
+// منتجات مشابهة: نفس الفئة، باستثناء المنتج الحالي
+export function useRelatedProducts(category: ProductCategory | undefined, excludeId: string | undefined, limit = 3) {
+  const [products, setProducts] = useState<Product[]>([])
+
+  useEffect(() => {
+    if (!category || !excludeId) { setProducts([]); return }
+    let cancelled = false
+    supabase
+      .from('products')
+      .select('*')
+      .eq('organization_id', ORGANIZATION_ID)
+      .eq('category', category)
+      .neq('id', excludeId)
+      .order('is_featured', { ascending: false })
+      .limit(limit)
+      .then(({ data }) => { if (!cancelled) setProducts((data as Product[]) ?? []) })
+    return () => { cancelled = true }
+  }, [category, excludeId, limit])
+
+  return products
 }
 
 // Hook لإدارة المنتجات في لوحة الأدمن (CRUD)

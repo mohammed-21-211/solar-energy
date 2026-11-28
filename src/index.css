@@ -1,3 +1,5 @@
+@import './styles/tokens.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -13,23 +15,31 @@
 
   body {
     @apply font-tajawal bg-paper text-ink antialiased;
-    font-feature-settings: 'tnum', 'ss01';
   }
 
   /* العناوين — تصميم تحريري بحروف عريضة وضيقة التباعد */
+  /* لا letter-spacing على العربية: التباعد بين الحروف يكسر اتصالها */
   h1, h2, h3, h4, h5, h6 {
-    @apply font-cairo font-bold text-ink;
-    letter-spacing: -0.02em;
+    @apply font-bold text-ink;
   }
-  h1 { line-height: 1.1; }
-  h2 { line-height: 1.15; }
-  h3 { line-height: 1.25; }
+  h1 { line-height: 1.25; }
+  h2 { line-height: 1.3; }
+  h3 { line-height: 1.4; }
+
+  /* احترام تفضيل تقليل الحركة في نظام التشغيل */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 
   /* النصوص الكبيرة بخط مُسطّر (تحريري) */
   .display-serif {
-    @apply font-serif font-bold text-ink;
-    letter-spacing: -0.025em;
-    line-height: 1.05;
+    @apply font-extrabold text-ink;
+    line-height: 1.2;
   }
 
   /* شريط التمرير — هادئ */
@@ -46,8 +56,8 @@
 
   /* تحديد النص — لون terracotta */
   ::selection {
-    background-color: #F4E4DC;
-    color: #82371F;
+    background-color: rgb(var(--c-primary-100));
+    color: rgb(var(--c-primary-700));
   }
 
   /* الروابط الافتراضية */
@@ -61,54 +71,53 @@
    ============================================================ */
 @layer components {
 
-  /* ===== الأزرار ===== */
-  .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg font-bold bg-sun-500 text-ivory border border-sun-500 hover:bg-sun-600 hover:border-sun-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed;
-    letter-spacing: -0.01em;
+  /* ===== الأزرار =====
+     الكود الجديد يستخدم مكوّن <Button> (components/ui/Button.tsx).
+     هذه الأصناف تبقى للصفحات القديمة إلى أن تُعاد كتابتها في R2/R3، وبنفس الشكل الجديد. */
+  .btn-base {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg font-bold transition-colors
+      focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 focus-visible:ring-offset-bg
+      disabled:opacity-50 disabled:cursor-not-allowed;
   }
+  .btn-primary   { @apply btn-base px-6 py-3 bg-primary-500 text-surface border border-primary-500 hover:bg-primary-600 hover:border-primary-600; }
+  .btn-accent    { @apply btn-base px-6 py-3 bg-accent-400 text-fg border border-accent-400 hover:bg-accent-300 hover:border-accent-300; }
+  .btn-secondary { @apply btn-base px-6 py-3 bg-transparent text-primary-600 border border-primary-500 hover:bg-primary-50; }
+  .btn-ghost     { @apply btn-base px-4 py-2 font-medium text-fg hover:bg-neutral-100; }
+  .btn-danger    { @apply btn-base px-4 py-2 font-medium bg-transparent text-danger-600 border border-danger-200 hover:bg-danger-50; }
 
-  .btn-secondary {
-    @apply inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg font-bold bg-transparent text-ink border border-ink hover:bg-ink hover:text-ivory transition-colors disabled:opacity-50;
-    letter-spacing: -0.01em;
-  }
-
-  .btn-ghost {
-    @apply inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg font-medium text-ink hover:bg-sand-100 transition-colors;
-  }
-
-  .btn-danger {
-    @apply inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg font-medium bg-transparent text-red-700 border border-red-200 hover:bg-red-50 transition-colors;
+  /* ===== زر أيقونة (شريط علوي، إجراءات صغيرة) ===== */
+  .icon-btn {
+    @apply inline-flex items-center justify-center p-2.5 rounded-lg text-neutral-700 hover:text-fg hover:bg-neutral-100 transition-colors
+      focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500
+      disabled:opacity-40 disabled:pointer-events-none;
   }
 
   /* ===== البطاقة ===== */
   .card {
-    @apply bg-ivory rounded-xl border border-sand-200 overflow-hidden transition-all duration-200;
+    @apply bg-surface rounded-xl border border-line overflow-hidden transition-colors;
   }
-
   .card-hover {
-    @apply hover:border-sand-300 hover:shadow-whisper;
+    @apply hover:border-neutral-300 hover:shadow-whisper;
   }
 
   /* ===== حقول الإدخال ===== */
   .input-field {
-    @apply w-full px-4 py-3 rounded-lg bg-ivory border border-sand-200 text-ink placeholder:text-sand-400 focus:border-sun-500 focus:outline-none focus:ring-1 focus:ring-sun-500 transition-colors;
+    @apply w-full px-3.5 py-2.5 rounded-lg bg-surface border border-neutral-300 text-fg placeholder:text-neutral-500
+      focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/25 transition-colors
+      disabled:bg-neutral-100 disabled:cursor-not-allowed;
   }
-
   .label-field {
-    @apply block text-xs font-bold text-sand-700 uppercase tracking-wider mb-2;
-    letter-spacing: 0.06em;
+    @apply block text-sm font-medium text-neutral-700 mb-1.5;
   }
 
-  /* ===== شارة الفئة (eyebrow) ===== */
+  /* ===== عنوان صغير فوق العناوين (eyebrow) ===== */
   .eyebrow {
-    @apply inline-block text-xs font-bold uppercase text-sun-700;
-    letter-spacing: 0.12em;
+    @apply inline-block text-sm font-bold text-primary-600;
   }
 
   /* ===== العلامة (tag/chip) ===== */
   .tag {
-    @apply inline-flex items-center px-2 py-0.5 rounded text-xs font-medium;
-    letter-spacing: 0.02em;
+    @apply inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium;
   }
 
   /* ===== التخطيط ===== */
@@ -118,6 +127,16 @@
 
   .container-app {
     @apply max-w-content mx-auto;
+  }
+
+  /* حاوية صفحات الموقع العام: عرض أقصى + هامش جانبي 16px على الجوال */
+  .site-container {
+    @apply max-w-content mx-auto px-4 sm:px-6 lg:px-8;
+  }
+
+  /* تباعد أقسام الموقع العام */
+  .site-section {
+    @apply py-14 sm:py-20;
   }
 
   /* ===== الخط الفاصل التحريري ===== */
@@ -134,7 +153,7 @@
   .link {
     @apply text-sun-600 font-medium;
     text-decoration: underline;
-    text-decoration-color: rgba(192, 81, 47, 0.4);
+    text-decoration-color: rgb(var(--c-primary-500) / 0.4);
     text-underline-offset: 3px;
     text-decoration-thickness: 1px;
   }

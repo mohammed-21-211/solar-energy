@@ -1,0 +1,58 @@
+import { LayoutDashboard, Package, ShoppingCart, type LucideIcon } from 'lucide-react'
+
+// ======================================================
+// قائمة لوحة التحكم ومسارات Breadcrumbs — مصدر واحد
+// تُضاف الوحدات الجديدة هنا فقط عند اكتمالها فعلياً (لا روابط لصفحات غير موجودة)
+// ======================================================
+
+export const DASHBOARD_ROOT = '/admin'
+
+export interface NavItem {
+  to: string
+  label: string
+  icon: LucideIcon
+  end?: boolean
+}
+
+export interface NavGroup {
+  label: string
+  items: NavItem[]
+}
+
+export const DASHBOARD_NAV: NavGroup[] = [
+  {
+    label: 'عام',
+    items: [
+      { to: DASHBOARD_ROOT, label: 'نظرة عامة', icon: LayoutDashboard, end: true },
+    ],
+  },
+  {
+    label: 'المبيعات والمخزون',
+    items: [
+      { to: `${DASHBOARD_ROOT}/orders`, label: 'الطلبات', icon: ShoppingCart },
+      { to: `${DASHBOARD_ROOT}/products`, label: 'المنتجات', icon: Package },
+    ],
+  },
+]
+
+export interface Crumb {
+  label: string
+  to?: string
+}
+
+const flatItems = DASHBOARD_NAV.flatMap(g => g.items)
+
+/** يبني مسار التنقل (Breadcrumbs) من رابط الصفحة الحالي. */
+export function buildBreadcrumbs(pathname: string): Crumb[] {
+  const path = pathname.replace(/\/+$/, '') || '/'
+  const crumbs: Crumb[] = [{ label: 'لوحة التحكم', to: DASHBOARD_ROOT }]
+  if (path === DASHBOARD_ROOT) return [{ label: 'لوحة التحكم' }]
+
+  // أطول مسار مطابق (يدعم صفحات فرعية مستقبلاً مثل /admin/products/123)
+  const match = flatItems
+    .filter(i => i.to !== DASHBOARD_ROOT && (path === i.to || path.startsWith(`${i.to}/`)))
+    .sort((a, b) => b.to.length - a.to.length)[0]
+
+  if (match) crumbs.push({ label: match.label })
+  return crumbs
+}

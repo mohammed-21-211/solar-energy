@@ -8,31 +8,14 @@
 
 CREATE SCHEMA IF NOT EXISTS solar_energy_syria;
 
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
-
--- ------------------------------------------------------------
--- 1) نقل جداول المشروع من public إن وُجدت (سيناريو نفس القاعدة)
---    أو إنشاؤها من الصفر (سيناريو القاعدة الجديدة)
--- ------------------------------------------------------------
-DO $$
-BEGIN
-  IF to_regclass('public.products') IS NOT NULL THEN
-    ALTER TABLE public.products SET SCHEMA solar_energy_syria;
-  END IF;
-  IF to_regclass('public.orders') IS NOT NULL THEN
-    ALTER TABLE public.orders SET SCHEMA solar_energy_syria;
-  END IF;
-  IF to_regclass('public.order_items') IS NOT NULL THEN
-    ALTER TABLE public.order_items SET SCHEMA solar_energy_syria;
-  END IF;
-  IF to_regclass('public.saved_calculations') IS NOT NULL THEN
-    ALTER TABLE public.saved_calculations SET SCHEMA solar_energy_syria;
-  END IF;
-END $$;
+-- ملاحظة (2026-11-28): أُزيل من هذا الترحيل:
+--   • CREATE EXTENSION "uuid-ossp" — قد يُثبَّت في public على قاعدة مشتركة؛ نستخدم gen_random_uuid() المدمجة.
+--   • كتلة نقل جداول public.products/orders/... إلى هذه الـ schema — كانت ستنقل جداول تطبيق آخر
+--     لو حملت نفس الاسم. فُحصت القاعدة المشتركة قبل التطبيق: لا توجد جداول بهذه الأسماء في public.
 
 -- --------- المنتجات ---------
 CREATE TABLE IF NOT EXISTS solar_energy_syria.products (
-  id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id UUID NOT NULL REFERENCES public.organizations(id) ON DELETE CASCADE,
   name            TEXT NOT NULL,
   description     TEXT NOT NULL DEFAULT '',
@@ -49,7 +32,7 @@ CREATE TABLE IF NOT EXISTS solar_energy_syria.products (
 
 -- --------- الطلبات ---------
 CREATE TABLE IF NOT EXISTS solar_energy_syria.orders (
-  id               UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id  UUID NOT NULL REFERENCES public.organizations(id) ON DELETE CASCADE,
   user_id          UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
   status           TEXT NOT NULL DEFAULT 'pending'
@@ -64,7 +47,7 @@ CREATE TABLE IF NOT EXISTS solar_energy_syria.orders (
 
 -- --------- عناصر الطلب ---------
 CREATE TABLE IF NOT EXISTS solar_energy_syria.order_items (
-  id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id UUID NOT NULL REFERENCES public.organizations(id) ON DELETE CASCADE,
   order_id        UUID NOT NULL REFERENCES solar_energy_syria.orders(id) ON DELETE CASCADE,
   product_id      UUID NOT NULL REFERENCES solar_energy_syria.products(id) ON DELETE RESTRICT,
@@ -74,7 +57,7 @@ CREATE TABLE IF NOT EXISTS solar_energy_syria.order_items (
 
 -- --------- الحسابات المحفوظة ---------
 CREATE TABLE IF NOT EXISTS solar_energy_syria.saved_calculations (
-  id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id UUID NOT NULL REFERENCES public.organizations(id) ON DELETE CASCADE,
   user_id         UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
   name            TEXT NOT NULL,
@@ -82,20 +65,6 @@ CREATE TABLE IF NOT EXISTS solar_energy_syria.saved_calculations (
   result_data     JSONB NOT NULL DEFAULT '{}',
   created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-
--- ------------------------------------------------------------
--- 2) إضافة organization_id للجداول المنقولة إن لم يكن موجوداً
---    (يُضاف NULLABLE هنا — بعد تعبئة البيانات نفّذ SET NOT NULL،
---    انظر التقرير النهائي)
--- ------------------------------------------------------------
-ALTER TABLE solar_energy_syria.products
-  ADD COLUMN IF NOT EXISTS organization_id UUID REFERENCES public.organizations(id) ON DELETE CASCADE;
-ALTER TABLE solar_energy_syria.orders
-  ADD COLUMN IF NOT EXISTS organization_id UUID REFERENCES public.organizations(id) ON DELETE CASCADE;
-ALTER TABLE solar_energy_syria.order_items
-  ADD COLUMN IF NOT EXISTS organization_id UUID REFERENCES public.organizations(id) ON DELETE CASCADE;
-ALTER TABLE solar_energy_syria.saved_calculations
-  ADD COLUMN IF NOT EXISTS organization_id UUID REFERENCES public.organizations(id) ON DELETE CASCADE;
 
 -- ------------------------------------------------------------
 -- 3) الفهارس
@@ -123,7 +92,9 @@ CREATE INDEX IF NOT EXISTS saved_calculations_org_idx     ON solar_energy_syria.
 -- ------------------------------------------------------------
 CREATE OR REPLACE VIEW solar_energy_syria.profiles
   WITH (security_invoker = true) AS
-  SELECT id, email, full_name, phone, created_at
+  -- public.profiles المشتركة لا تحتوي عمود phone (فُحصت 2026-11-28)؛
+  -- نُبقي العمود في الـ View بقيمة NULL حتى لا يتغير شكل البيانات في التطبيق
+  SELECT id, email, full_name, NULL::text AS phone, created_at
   FROM public.profiles;
 
 CREATE OR REPLACE VIEW solar_energy_syria.memberships

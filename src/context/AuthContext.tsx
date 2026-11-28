@@ -18,6 +18,12 @@ interface AuthContextValue {
   signUp: (email: string, password: string, fullName: string, phone?: string) => Promise<{ error: string | null }>
   signOut: () => Promise<void>
   refreshProfile: () => Promise<void>
+  /** يرسل رابط إعادة تعيين كلمة المرور إلى البريد (يعود إلى /reset-password) */
+  requestPasswordReset: (email: string) => Promise<{ error: string | null }>
+  /** يضبط كلمة مرور جديدة للمستخدم الحالي (بعد فتح رابط الاستعادة) */
+  updatePassword: (password: string) => Promise<{ error: string | null }>
+  /** true بعد فتح رابط استعادة كلمة المرور من البريد */
+  isPasswordRecovery: boolean
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined)
@@ -27,6 +33,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<UserProfile | null>(null)
   const [session, setSession] = useState<Session | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false)
 
   // جلب بيانات الملف الشخصي من View فوق الجدول المشترك public.profiles
   // ودور المستخدم من عضويات المؤسسة (public.organization_members)
@@ -63,7 +70,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })
 
     // الاستماع لتغييرات حالة المصادقة
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY') setIsPasswordRecovery(true)
       setSession(session)
       setUser(session?.user ?? null)
       if (session?.user) {
@@ -106,16 +114,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (user) await fetchProfile(user.id)
   }
 
+  const requestPasswordReset = async (email: string) => {
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      // يجب أن يكون هذا الرابط ضمن Redirect URLs في إعدادات Auth بمشروع Supabase
+      redirectTo: `${window.location.origin}/reset-password`,
+    })
+    return { error: error?.message ?? null }
+  }
+
+  const updatePassword = async (password: string) => {
+    const { error } = await supabase.auth.updateUser({ password })
+    if (!error) setIsPasswordRecovery(false)
+    return { error: error?.message ?? null }
+  }
+
   const isAdmin = profile?.role === 'admin'
 
   return (
-    <AuthContext.Provider value={{ user, profile, session, isLoading, isAdmin, signIn, signUp, signOut, refreshProfile }}>
+    <AuthContext.Provider value={{ user, profile, session, isLoading, isAdmin, signIn, signUp, signOut, refreshProfile, requestPasswordReset, updatePassword, isPasswordRecovery }}>
       {children}
     </AuthContext.Provider>
   )
 }
 
 // Hook مختصر لاستخدام سياق المصادقة
+// eslint-disable-next-line react-refresh/only-export-components
 export function useAuth() {
   const context = useContext(AuthContext)
   if (!context) throw new Error('useAuth يجب استخدامه داخل AuthProvider')

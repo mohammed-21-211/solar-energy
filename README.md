@@ -117,7 +117,7 @@ npm install
    - `Project URL`
    - `anon (public) key`
 
-> ⚠️ ملف `supabase/schema.sql` القديم خاص بالإعداد المستقل (Single-Tenant) — **لا تنفّذه** على قاعدة الـ Multi-Tenant.
+> ⚠️ الملفات القديمة في `supabase/legacy/` خاصة بالإعداد المستقل (Single-Tenant) — **لا تنفّذها** على قاعدة الـ Multi-Tenant.
 
 ### 4. إعداد متغيرات البيئة
 ```bash

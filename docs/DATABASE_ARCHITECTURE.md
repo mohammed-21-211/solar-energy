@@ -1,0 +1,239 @@
+# بنية قاعدة البيانات — Shams Pro
+
+> الحالة: **وثيقة المرحلة 0** — تصف الوضع الحالي، قواعد العزل على القاعدة المشتركة، والتصميم المقترح.
+> لن يُنفَّذ أي ترحيل جديد قبل فحص القاعدة الحيّة (§6) وموافقتك.
+
+---
+
+## 1. البيئة: قاعدة Supabase مشتركة (مؤقتاً)
+
+خلال فترة التطوير والاختبار يبقى المشروع على مشروع Supabase المشترك مع تطبيقات أخرى. **لا يُنشأ مشروع Supabase جديد الآن.**
+عند البيع يُنقل المشروع إلى مشروع Supabase مستقل يملكه المشتري (انظر §7).
+
+### قواعد العزل الإلزامية
+
+| # | القاعدة |
+|---|---|
+| R1 | كل كائنات Shams Pro (جداول، Views، دوال، Triggers، أنواع) تُنشأ **فقط** داخل schema `solar_energy_syria`. هذا هو معرّف المشروع على القاعدة المشتركة. |
+| R2 | **ممنوع** إنشاء أو تعديل أو حذف أي شيء في `public` أو `auth` أو `storage` (عدا buckets المشروع وسياساتها — انظر R7). |
+| R3 | الجداول المشتركة (`public.profiles`, `public.organizations`, `public.organization_members`, `public.projects`) **للقراءة فقط** عبر Views بـ `security_invoker = true`. |
+| R4 | كل جدول جديد: عمود `organization_id NOT NULL` + `ENABLE ROW LEVEL SECURITY` + سياسات تقيّد الوصول بأعضاء المؤسسة. لا سياسة `USING (TRUE)` إلا لبيانات عامة مقصودة وموثقة. |
+| R5 | لا دوال في `public`، ولا Triggers على `auth.users`، ولا Event Triggers، ولا تعديل لـ `ALTER DEFAULT PRIVILEGES` خارج schema المشروع. |
+| R6 | كل دالة `SECURITY DEFINER` تضبط `SET search_path` صراحةً وتُمنح فقط للأدوار اللازمة. |
+| R7 | Buckets التخزين تحمل بادئة `shams-pro-` (أو الموجود حالياً `product-images` بعد التحقق)، وسياساتها على `storage.objects` تُقيَّد بـ `bucket_id` الخاص بالمشروع **حصراً**، وأسماء السياسات تبدأ بـ `shams_pro_`. |
+| R8 | كل ترحيل يحتوي قسم `-- DOWN` (تراجع) حيث يمكن، وتعليقاً يصف أثره، ويُختبر على نسخة محلية (`supabase start`) قبل القاعدة المشتركة. |
+| R9 | لا معرّفات مشاريع ولا مفاتيح في الكود — كلها من متغيرات البيئة. |
+
+---
+
+## 1.1 نتيجة فحص القاعدة الحيّة (2026-11-28 — قراءة فقط)
+
+| البند | النتيجة |
+|---|---|
+| المشروع المشترك | "Multi-Tenant-projects" — يعمل. معرّف المؤسسة في `.env` موجود فيه (مؤسسة "solar"، عضو واحد) |
+| المشروع القديم "solar energy" | **متوقف (Paused)** — كان `.env` يشير إليه، لذلك فشل الاتصال (النطاق لا يُحلّ). أي بيانات فيه غير متاحة حتى استعادته |
+| schema `solar_energy_syria` | **غير موجودة** في القاعدة المشتركة — الترحيلات لم تُطبَّق عليها قط |
+| Schemas التطبيقات الأخرى | `clinic`, `cms`, `expense` (+ `public` المشتركة) |
+| جداول `public` | `profiles`, `organizations`, `organization_members`, `projects` فقط — لا جداول باسم products/orders (كتلة النقل القديمة لم تكن لتؤثر، وحُذفت احتياطاً) |
+| `public.profiles` | `id, email, full_name, avatar_url, created_at` — **لا يوجد `phone`** (عُدّل الـ View) |
+| أدوار العضوية | `owner`, `admin`, `member` |
+| Triggers على `auth.users` | `public.handle_new_user` (مشترك)، `cms.consume_pending_invitation` |
+| سجل الترحيلات `supabase_migrations` | يخص تطبيق clinic (0001–0007). **لا تستخدم `supabase db push` من هذا المستودع** — نُطبّق ترحيلاتنا عبر `supabase db query --linked -f <file>` دون المساس بسجل الآخرين |
+| Exposed schemas | `public`, `graphql_public`, `expense` — يجب إضافة `solar_energy_syria` |
+| Buckets | `case-media`, `media`, `x-rays` (لتطبيقات أخرى) — لا يوجد `product-images` |
+
+### تعديلات الترحيلات قبل التطبيق
+- حُذف `CREATE EXTENSION "uuid-ossp"` واستُبدل بـ `gen_random_uuid()` المدمجة (لا تثبيت شيء في public).
+- حُذفت كتلة نقل جداول `public.*` وكتلة `ADD COLUMN organization_id`.
+- View `profiles` يُرجع `NULL::text AS phone`.
+- الترحيل 2 أصبح قابلاً لإعادة التشغيل (حذف السياسات الحالية قبل إنشائها).
+- أُضيف سكربت تراجع: `supabase/rollback/20260711_solar_energy_syria_down.sql` (يحذف schema المشروع فقط).
+
+### تجربة محلية قبل التطبيق (PGlite — PostgreSQL محلي، بدون اتصال بالقاعدة المشتركة)
+بيئة مصغّرة بنفس شكل الجداول المشتركة. النتائج: الترحيلان يُطبَّقان ويُعاد تطبيقهما بدون أخطاء · لا كائنات جديدة في `public` · لا extensions · RLS: الزائر يقرأ ولا يكتب، العميل لا يضيف منتجات ولا ينشئ طلباً باسم غيره، مدير مؤسسة أخرى لا يرى ولا يعدّل بياناتنا · التراجع يحذف كل شيء ويترك الجداول المشتركة سليمة · ثغرة S1 (تسعير من المتصفح) ما زالت قائمة كما في التدقيق.
+
+### أثر تطبيق الترحيلين على القاعدة المشتركة
+- يُنشئ schema جديدة `solar_energy_syria` وكل كائناتها داخلها فقط.
+- المفاتيح الخارجية من جداولنا إلى `public.organizations` و`public.profiles` تضيف قيوداً داخلية (RI triggers) على هذين الجدولين: حذف مؤسسة أو ملف شخصي يحذف بياناته في جداولنا تلقائياً (`ON DELETE CASCADE`). لا يتغير أي سلوك للتطبيقات الأخرى.
+- لا تعديل على `supabase_migrations` ولا على أي schema أخرى.
+
+## 2. الوضع الحالي (من ملفات الترحيل في المستودع)
+
+### الترحيلات الفعّالة
+| الملف | المحتوى |
+|---|---|
+| `20260711000001_solar_energy_syria_schema.sql` | إنشاء الـ schema، نقل الجداول من public إن وجدت، الجداول، الفهارس، Views، الدوال |
+| `20260711000002_solar_energy_syria_rls.sql` | تفعيل RLS، السياسات، الصلاحيات (GRANT) |
+
+### الجداول
+```
+solar_energy_syria.products
+  id uuid PK · organization_id → public.organizations · name · description
+  price numeric(12,2) ≥0 · category ∈ {panel,battery,inverter,accessory}
+  image_url · power_watts · capacity_kwh · voltage · stock_quantity ≥0
+  is_featured · created_at
+
+solar_energy_syria.orders
+  id · organization_id · user_id → public.profiles · status ∈ {pending,confirmed,shipped,delivered,cancelled}
+  total_amount · shipping_address · phone · notes · created_at · updated_at
+
+solar_energy_syria.order_items
+  id · organization_id · order_id → orders (CASCADE) · product_id → products (RESTRICT)
+  quantity >0 · unit_price ≥0
+
+solar_energy_syria.saved_calculations
+  id · organization_id · user_id → public.profiles · name · input_data jsonb · result_data jsonb · created_at
+```
+
+### Views
+- `solar_energy_syria.profiles` ← `public.profiles(id, email, full_name, phone, created_at)`
+- `solar_energy_syria.memberships` ← `public.organization_members(organization_id, user_id, role)`
+
+### الدوال والـ Triggers
+- `solar_energy_syria.handle_updated_at()` + trigger `orders_updated_at`
+- `solar_energy_syria.is_org_admin(org_id uuid)` — `SECURITY DEFINER`، `search_path = public`، يتحقق من `role IN ('owner','admin')`
+
+### السياسات الحالية
+| الجدول | السياسة | ملاحظة |
+|---|---|---|
+| products | قراءة للجميع `USING (TRUE)` | انظر S6 في التدقيق |
+| products | كتابة لأدمن المؤسسة | ✅ |
+| orders | العميل يقرأ/ينشئ طلباته؛ الأدمن كل شيء لمؤسسته | ❌ لا تحقق من الأسعار ولا من organization_id عند الإنشاء |
+| order_items | العميل يقرأ/ينشئ بنود طلباته؛ الأدمن كل شيء | ❌ unit_price من العميل |
+| saved_calculations | المالك فقط | ✅ |
+
+### Storage
+- `product-images` — يستخدمه الكود، **غير معرّف في أي ترحيل**. حالته وسياساته مجهولة حتى الفحص الحيّ.
+
+### الأثر على التطبيقات الأخرى (الوضع الحالي)
+الترحيلان الفعّالان لا يعدّلان شيئاً في public، **باستثناء**: الكتلة الأولى في الترحيل 1 التي تنقل `public.products/orders/order_items/saved_calculations` إلى schema المشروع **إن وُجدت**. إذا كان تطبيق آخر يملك جدولاً باسم `public.products` فهذا الترحيل كان سينقله! يجب التأكد عبر الفحص الحيّ أن هذا لم يحدث، ولن تُعاد كتابة هذا النمط في أي ترحيل جديد.
+
+### ملفات قديمة معزولة
+`supabase/legacy/` تحتوي `schema.sql`, `fix_missing_profiles.sql`, `fix_rls_recursion.sql` — **تعدّل كائنات مشتركة في public ويُمنع تشغيلها**.
+
+---
+
+## 3. التصميم المقترح (للمراحل 3–11)
+
+كل الجداول أدناه في `solar_energy_syria`، وكلها `organization_id NOT NULL` + RLS + `created_at/updated_at` + `deleted_at` (حذف ناعم) حيث يلزم.
+الجداول الموجودة **تُوسَّع ولا تُكرَّر**.
+
+| المجموعة | الجداول | ملاحظة |
+|---|---|---|
+| الصلاحيات | `roles`, `role_permissions`, `member_roles` | أدوار Shams Pro مستقلة عن `organization_members.role` المشترك. `owner/admin` في المؤسسة يبقيان "مدير الشركة" تلقائياً. دالة `has_permission(org, perm)` بـ SECURITY DEFINER. |
+| الإعدادات | `company_settings` (صف لكل مؤسسة), `currencies`, `exchange_rates` (تاريخية + من حدّثها) | |
+| الكتالوج | `product_categories`, `product_brands`, `suppliers` + توسيع `products` (sku, barcode, brand_id, category_id, model, specs jsonb, purchase_price, currency, min_stock, supplier_id, status, warranty, datasheet_path) | ترحيل `category` النصي إلى `category_id` مع الإبقاء على العمود القديم حتى انتهاء التحويل |
+| المخزون | `inventory_movements` (سجل غير قابل للتعديل), `purchases`, `purchase_items` | `stock_quantity` يُحدَّث فقط عبر دالة تسجّل الحركة داخل Transaction وترفض المخزون السالب |
+| CRM | `customers`, `customer_contacts`, `leads`, `lead_activities` | المحافظات قائمة قابلة للتهيئة |
+| العروض | `quotations`, `quotation_items` | ترقيم تسلسلي لكل مؤسسة، تثبيت سعر الصرف وقت الإصدار |
+| المبيعات | توسيع `orders` → أوامر بيع (customer_id, currency, payment_status…) + `payments` | التسعير يُحسب في الخادم (دالة RPC) — يغلق S1 |
+| المشاريع | `projects_install` (اسم مختلف لتجنّب الالتباس مع `public.projects`), `project_stages`, `project_tasks`, `project_expenses`, `employees` | |
+| الصيانة | `maintenance_tickets`, `maintenance_records`, `warranties` | |
+| المالية | `expenses`, `supplier_payments` + Views للتقارير | ليس نظاماً محاسبياً قانونياً |
+| النظام | `notifications`, `audit_logs` (يُكتب عبر Triggers فقط) | |
+
+العمليات المالية والمخزنية تُنفَّذ عبر دوال PostgreSQL (RPC) تعمل داخل Transaction واحدة، وليس عبر عدة طلبات من المتصفح.
+
+---
+
+## 4. جرد كائنات Shams Pro (يُحدَّث مع كل ترحيل)
+
+| النوع | الاسم | أُنشئ في |
+|---|---|---|
+| Schema | `solar_energy_syria` | 000001 |
+| Table | `products`, `orders`, `order_items`, `saved_calculations` | 000001 |
+| View | `profiles`, `memberships` | 000001 |
+| Function | `handle_updated_at()`, `is_org_admin(uuid)` | 000001 |
+| Trigger | `orders_updated_at` على `orders` | 000001 |
+| Policies | 11 سياسة على جداول المشروع (انظر §2) | 000002 |
+| Grants | USAGE/SELECT/ALL/EXECUTE على schema المشروع لـ anon/authenticated/service_role | 000002 |
+| Storage bucket | `product-images` (⚠️ غير موثّق — للتحقق) | يدوي |
+
+### الاعتماد على كائنات مشتركة (قراءة فقط)
+`public.organizations(id)`, `public.profiles(id, email, full_name, phone, created_at)`, `public.organization_members(organization_id, user_id, role)`, `auth.uid()`.
+عند النقل لمشروع مستقل يجب توفير هذه الجداول بنفس الشكل (سيُكتب ترحيل "bootstrap" منفصل للتثبيت النظيف).
+
+---
+
+## 5. الإعداد اليدوي المطلوب في Supabase Dashboard
+- Settings → API → Exposed schemas: إضافة `solar_energy_syria`.
+
+---
+
+## 6. استعلامات فحص القاعدة الحيّة (قراءة فقط — آمنة)
+
+شغّلها في SQL Editor وأرسل لي النتائج قبل المرحلة 3. لا تعدّل شيئاً.
+
+```sql
+-- 1) كل الـ schemas وعدد جداولها
+select table_schema, count(*) from information_schema.tables
+where table_schema not in ('pg_catalog','information_schema') group by 1 order by 1;
+
+-- 2) كائنات schema المشروع
+select table_name, table_type from information_schema.tables
+where table_schema = 'solar_energy_syria' order by 1;
+
+-- 3) هل ما زالت هناك جداول بأسماء مشابهة في public؟ (للتأكد أن الترحيل 1 لم ينقل جداول تطبيقات أخرى)
+select table_name from information_schema.tables
+where table_schema = 'public' and table_name in ('products','orders','order_items','saved_calculations');
+
+-- 4) شكل الجداول المشتركة التي نعتمد عليها
+select table_name, column_name, data_type, is_nullable from information_schema.columns
+where table_schema = 'public' and table_name in ('profiles','organizations','organization_members')
+order by table_name, ordinal_position;
+
+-- 5) قيم الأدوار المستخدمة في العضويات
+select role, count(*) from public.organization_members group by 1;
+
+-- 6) سياسات RLS على schema المشروع
+select tablename, policyname, cmd, roles, qual, with_check from pg_policies
+where schemaname = 'solar_energy_syria' order by 1, 2;
+
+-- 7) دوال schema المشروع
+select p.proname, p.prosecdef as security_definer from pg_proc p
+join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'solar_energy_syria';
+
+-- 8) Buckets وسياسات التخزين
+select id, name, public, file_size_limit, allowed_mime_types from storage.buckets order by 1;
+select policyname, cmd, qual, with_check from pg_policies where schemaname = 'storage' and tablename = 'objects';
+
+-- 9) سجل الترحيلات المطبّقة (إن كان CLI مستخدماً)
+select version, name from supabase_migrations.schema_migrations order by version;
+```
+
+---
+
+## 7. خطة النقل إلى مشروع المشتري (لن تُنفَّذ الآن)
+
+ما سيُجهَّز خلال المراحل القادمة:
+1. ترحيل `bootstrap` يُنشئ الجداول المشتركة الدنيا (`organizations`, `profiles`, `organization_members` + trigger إنشاء profile) — **يُشغَّل فقط على مشروع جديد مستقل، ولا يُشغَّل على القاعدة المشتركة أبداً**.
+2. كل ترحيلات `solar_energy_syria` بالترتيب.
+3. سكربت إنشاء Buckets وسياساتها.
+4. بيانات تجريبية في `supabase/seed/` منفصلة تماماً عن الترحيلات.
+5. دليل التثبيت، المتغيرات، النسخ الاحتياطي والاستعادة.
+6. اختبار تثبيت نظيف على `supabase start` محلياً قبل التسليم.
+
+## 8. سجل التطبيق على القاعدة المشتركة
+
+### 2026-11-28: تطبيق الترحيلين 1 و2 (بموافقة صاحب المشروع)
+- **الطريقة:** `supabase db query --linked -f <ملف>` لكل ترحيل. **لم يُستخدم `db push`**، لأن جدول `supabase_migrations` المشترك يخص تطبيقاً آخر.
+- **ما أُنشئ (داخل `solar_energy_syria` فقط):**
+  - 4 جداول بـ RLS مفعّل: products (4 سياسات)، orders (3)، order_items (3)، saved_calculations (1).
+  - Viewان: `profiles` و`memberships`، كلاهما بـ `security_invoker`.
+  - دالتان: `handle_updated_at` و`is_org_admin`.
+  - Trigger واحد على `orders`.
+- **إثبات العزل:** أُخذت بصمة MD5 قبل التطبيق وبعده لكل ما هو خارج الـ schema: السياسات، الدوال، الأعمدة، الـ Triggers، وصلاحيات الـ schemas. **البصمات متطابقة**، أي لم يتغير شيء يخص التطبيقات الأخرى. الاستعلام في `supabase/checks/isolation_fingerprint.sql`، ويُعاد بنفس المنطق قبل كل ترحيل قادم.
+- **فحص RLS حيّ** داخل معاملة أُلغيت بعدها، دون أي بيانات متبقية:
+  - الزائر يقرأ المنتجات، والكتابة عليها مرفوضة (42501). قراءة الطلبات تُرجع 0 صفوف.
+  - المستخدم غير العضو: الكتابة مرفوضة، ويرى 0 طلبات، و`is_org_admin = false`.
+  - المالك: لم يُختبر، لأن صف المالك الوحيد للمؤسسة بلا مستخدم (`user_id = NULL`). انظر B5 في FEATURE_STATUS.
+- **ملاحظة مهمة عن البنية المشتركة:** `public.handle_new_user` تنشئ لكل مستخدم جديد مؤسسة شخصية ويصبح مالكها. لذلك عميل المتجر الذي يسجّل حساباً يصبح "مالكاً" لمؤسسته الشخصية فقط، وليس لمؤسسة Shams Pro. هذا لا يمنحه أي صلاحية هنا، لأن `is_org_admin` تفحص `VITE_ORGANIZATION_ID` تحديداً.
+- **التراجع:** `supabase/rollback/20260711_solar_energy_syria_down.sql`.
+- **Exposed schemas:** أضافها صاحب المشروع من اللوحة. تحققت عبر الـ API أن المكشوفة الآن هي `public, graphql_public, expense, solar_energy_syria`، أي لم يُحذف شيء.
+
+### 2026-11-28: ربط حساب المدير (بموافقة صاحب المشروع)
+- **الحساب:** أُنشئ من Authentication ← Users. أنشأ له `handle_new_user` الملف الشخصي ومؤسسة شخصية تلقائياً.
+- **الأمر:** `UPDATE public.organization_members SET user_id = <الحساب> WHERE organization_id = <المؤسسة> AND role = 'owner' AND user_id IS NULL`.
+- **أثره:** صف واحد. لا توجد Triggers على الجدول.
+- **التحقق:** داخل معاملة أُلغيت بعدها: `is_org_admin = true`، والإضافة والتعديل والحذف على المنتجات نجحت، ولم تبقَ بيانات تجريبية.
+- **التراجع:** `UPDATE public.organization_members SET user_id = NULL WHERE organization_id = <المؤسسة> AND role = 'owner'`.
