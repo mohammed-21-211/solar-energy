@@ -1,4 +1,6 @@
-import { Layers, LayoutDashboard, Package, Settings, ShoppingCart, Warehouse, type LucideIcon } from 'lucide-react'
+import {
+  CalendarClock, Layers, LayoutDashboard, Package, Settings, ShoppingCart, Target, Users, Warehouse, type LucideIcon,
+} from 'lucide-react'
 
 // ======================================================
 // قائمة لوحة التحكم ومسارات Breadcrumbs — مصدر واحد
@@ -24,6 +26,14 @@ export const DASHBOARD_NAV: NavGroup[] = [
     label: 'عام',
     items: [
       { to: DASHBOARD_ROOT, label: 'نظرة عامة', icon: LayoutDashboard, end: true },
+    ],
+  },
+  {
+    label: 'العملاء',
+    items: [
+      { to: `${DASHBOARD_ROOT}/customers`, label: 'العملاء', icon: Users },
+      { to: `${DASHBOARD_ROOT}/leads`, label: 'العملاء المحتملون', icon: Target },
+      { to: `${DASHBOARD_ROOT}/follow-ups`, label: 'المتابعات', icon: CalendarClock },
     ],
   },
   {

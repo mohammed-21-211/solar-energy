@@ -227,6 +227,193 @@ export type Database = {
         Update: never
         Relationships: []
       }
+      customers: {
+        Row: {
+          id: string
+          organization_id: string
+          customer_type: 'individual' | 'company'
+          name: string
+          company_name: string
+          phone: string
+          phone_secondary: string
+          email: string
+          governorate: string
+          address: string
+          source: 'website' | 'calculator' | 'whatsapp' | 'phone' | 'referral' | 'walk_in' | 'social' | 'other'
+          notes: string
+          is_active: boolean
+          created_by: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          organization_id: string
+          customer_type?: 'individual' | 'company'
+          name: string
+          company_name?: string
+          phone?: string
+          phone_secondary?: string
+          email?: string
+          governorate?: string
+          address?: string
+          source?: 'website' | 'calculator' | 'whatsapp' | 'phone' | 'referral' | 'walk_in' | 'social' | 'other'
+          notes?: string
+          is_active?: boolean
+        }
+        Update: {
+          customer_type?: 'individual' | 'company'
+          name?: string
+          company_name?: string
+          phone?: string
+          phone_secondary?: string
+          email?: string
+          governorate?: string
+          address?: string
+          source?: 'website' | 'calculator' | 'whatsapp' | 'phone' | 'referral' | 'walk_in' | 'social' | 'other'
+          notes?: string
+          is_active?: boolean
+        }
+        Relationships: []
+      }
+      customer_contacts: {
+        Row: {
+          id: string
+          organization_id: string
+          customer_id: string
+          name: string
+          job_title: string
+          phone: string
+          email: string
+          is_primary: boolean
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          organization_id: string
+          customer_id: string
+          name: string
+          job_title?: string
+          phone?: string
+          email?: string
+          is_primary?: boolean
+        }
+        Update: {
+          name?: string
+          job_title?: string
+          phone?: string
+          email?: string
+          is_primary?: boolean
+        }
+        Relationships: []
+      }
+      leads: {
+        Row: {
+          id: string
+          organization_id: string
+          name: string
+          phone: string
+          email: string
+          governorate: string
+          source: 'website' | 'calculator' | 'whatsapp' | 'phone' | 'referral' | 'walk_in' | 'social' | 'other'
+          interest: string
+          expected_value: number | null
+          currency: string
+          stage: 'new' | 'contacted' | 'site_visit' | 'quoted' | 'negotiation' | 'won' | 'lost'
+          lost_reason: string
+          expected_close_date: string | null
+          customer_id: string | null
+          notes: string
+          closed_at: string | null
+          created_by: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          organization_id: string
+          name: string
+          phone?: string
+          email?: string
+          governorate?: string
+          source?: 'website' | 'calculator' | 'whatsapp' | 'phone' | 'referral' | 'walk_in' | 'social' | 'other'
+          interest?: string
+          expected_value?: number | null
+          currency?: string
+          stage?: 'new' | 'contacted' | 'site_visit' | 'quoted' | 'negotiation' | 'won' | 'lost'
+          lost_reason?: string
+          expected_close_date?: string | null
+          notes?: string
+        }
+        Update: {
+          name?: string
+          phone?: string
+          email?: string
+          governorate?: string
+          source?: 'website' | 'calculator' | 'whatsapp' | 'phone' | 'referral' | 'walk_in' | 'social' | 'other'
+          interest?: string
+          expected_value?: number | null
+          currency?: string
+          stage?: 'new' | 'contacted' | 'site_visit' | 'quoted' | 'negotiation' | 'won' | 'lost'
+          lost_reason?: string
+          expected_close_date?: string | null
+          notes?: string
+        }
+        Relationships: []
+      }
+      lead_activities: {
+        Row: {
+          id: string
+          organization_id: string
+          lead_id: string
+          activity_type: 'note' | 'call' | 'whatsapp' | 'visit' | 'email' | 'stage_change' | 'converted'
+          body: string
+          from_stage: string | null
+          to_stage: string | null
+          created_by: string | null
+          created_at: string
+        }
+        Insert: {
+          organization_id: string
+          lead_id: string
+          activity_type: 'note' | 'call' | 'whatsapp' | 'visit' | 'email'
+          body: string
+        }
+        Update: never
+        Relationships: []
+      }
+      follow_ups: {
+        Row: {
+          id: string
+          organization_id: string
+          lead_id: string | null
+          customer_id: string | null
+          title: string
+          note: string
+          due_at: string
+          status: 'pending' | 'done' | 'cancelled'
+          completed_at: string | null
+          created_by: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          organization_id: string
+          lead_id?: string | null
+          customer_id?: string | null
+          title: string
+          note?: string
+          due_at: string
+        }
+        Update: {
+          title?: string
+          note?: string
+          due_at?: string
+          status?: 'pending' | 'done' | 'cancelled'
+        }
+        Relationships: []
+      }
       orders: {
         Row: {
           id: string
@@ -472,6 +659,10 @@ export type Database = {
           p_reference_id?: string | null
         }
         Returns: number
+      }
+      convert_lead_to_customer: {
+        Args: { p_lead_id: string }
+        Returns: string
       }
       set_stock: {
         Args: { p_product_id: string; p_new_quantity: number; p_note?: string }

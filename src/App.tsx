@@ -30,6 +30,10 @@ const AdminOrders     = lazy(() => import('./pages/admin/Orders'))
 const AdminProducts   = lazy(() => import('./pages/admin/Products'))
 const AdminCatalog    = lazy(() => import('./pages/admin/Catalog'))
 const AdminInventory  = lazy(() => import('./pages/admin/Inventory'))
+const AdminCustomers  = lazy(() => import('./pages/admin/Customers'))
+const AdminCustomerDetail = lazy(() => import('./pages/admin/CustomerDetail'))
+const AdminLeads      = lazy(() => import('./pages/admin/Leads'))
+const AdminFollowUps  = lazy(() => import('./pages/admin/FollowUps'))
 const AdminSettings   = lazy(() => import('./pages/admin/Settings'))
 
 // --- معرض المكوّنات: وضع التطوير فقط — الشرط يُحذف كلياً من نسخة الإنتاج ---
@@ -99,6 +103,10 @@ export default function App() {
               }
             >
               <Route index           element={<AdminOverview />} />
+              <Route path="customers" element={<AdminCustomers />} />
+              <Route path="customers/:id" element={<AdminCustomerDetail />} />
+              <Route path="leads"     element={<AdminLeads />} />
+              <Route path="follow-ups" element={<AdminFollowUps />} />
               <Route path="orders"   element={<AdminOrders />} />
               <Route path="products"  element={<AdminProducts />} />
               <Route path="catalog"   element={<AdminCatalog />} />

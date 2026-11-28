@@ -79,6 +79,26 @@
 - `low_stock_products` يُظهر المنتج عند بلوغ حدّه الأدنى ويُخفيه بعد التوريد.
 - التراجع يحذف كل كائنات المرحلة 3 ويُبقي المنتجات والجداول المشتركة سليمة.
 
+### فحص القاعدة الحيّة قبل المرحلة 4 (2026-11-29 — قراءة فقط)
+| البند | النتيجة |
+|---|---|
+| كائنات schema المشروع | 13: `company_settings, inventory_movements, low_stock_products, memberships, order_items, orders, product_brands, product_categories, product_costs, products, profiles, saved_calculations, suppliers` |
+| الدوال | `adjust_stock, block_direct_stock_change, can_manage_branding, handle_updated_at, is_org_admin, set_stock, sync_product_legacy_category` |
+| تعارض أسماء مع CRM | **صفر** (`customers, customer_contacts, leads, lead_activities, follow_ups` غير موجودة) |
+| عدد الصفوف | 0 منتجات / 0 طلبات — لا بيانات تُنقل |
+
+### تجربة محلية لترحيل المرحلة 4 — CRM (2026-11-29 — PGlite، بلا اتصال بالقاعدة المشتركة)
+`supabase/checks/local-rls/run.mjs` — **142 فحصاً ناجحاً · 0 فاشل** (كانت 80 قبل المرحلة 4):
+- الترحيل 7 يُطبَّق ويُعاد تطبيقه بلا أخطاء، وبصمة `public`/`auth`/`storage` قبله وبعده **متطابقة**.
+- **كل جداول CRM خاصة**: الزائر مرفوض بالصلاحية، والعميل المسجّل لا يرى صفاً، ومدير مؤسسة أخرى لا يرى ولا يعدّل ولا يحذف ولا ينشئ باسمنا.
+- **مفاتيح أجنبية مركّبة** `(organization_id, id)`: لا يمكن ربط جهة اتصال/عميل محتمل/نشاط/متابعة بسجل من مؤسسة أخرى.
+- **مراحل البيع**: كل تغيير مرحلة يُسجَّل تلقائياً بمن نفّذه (Trigger)، «مفقود» بلا سبب مرفوض بقيد، `closed_at` يُضبط عند الإغلاق ويُصفَّر عند إعادة الفتح.
+- **سجل النشاط إلحاقي**: لا UPDATE ولا DELETE ولا TRUNCATE، ولا يمكن تزوير سجل `stage_change`/`converted` ولا النشر باسم مستخدم آخر.
+- **المتابعات**: `completed_at` تلقائي، ولا متابعة يتيمة (بلا عميل ولا عميل محتمل).
+- **`convert_lead_to_customer`**: ينشئ العميل ويربطه ويسجّل النشاط في معاملة واحدة، يعيد العميل نفسه عند التكرار (بلا نسخة ثانية)، يرفض العميل المسجّل ومدير مؤسسة أخرى والزائر والعميل المحتمل غير الموجود.
+- حذف العميل يحذف جهات اتصاله ومتابعاته ويفصل عملاءه المحتملين دون مسّ `organization_id` (`ON DELETE SET NULL (customer_id)`).
+- التراجع يحذف كل كائنات المرحلة 4 ويُبقي ما قبلها سليماً وبصمة الجداول المشتركة كما كانت.
+
 ### تجربة محلية لترحيلَي R4 (2026-11-28 — PGlite، بلا اتصال بالقاعدة المشتركة)
 `supabase/checks/local-rls/` — 29 فحصاً ناجحاً · 0 فاشل:
 - الترحيلان 3 و4 يُطبَّقان ويُعاد تطبيقهما بلا أخطاء، وبصمة `public`/`auth` قبلهما وبعدهما **متطابقة**.
@@ -187,6 +207,11 @@ solar_energy_syria.saved_calculations
 | Trigger | `products_updated_at`, `products_sync_legacy_category`, `products_block_direct_stock_change` | 000005 ✅ مطبّق 2026-11-29 |
 | Policies | 7 سياسات: قراءة عامة + كتابة للمدير على الفئات والعلامات، ومدير فقط على الموردين والتكاليف، وقراءة المدير لسجل الحركات (بلا أي سياسة كتابة) | 000005 ✅ مطبّق 2026-11-29 |
 | Grants | `inventory_movements`: سحب كل الصلاحيات عن `authenticated`/`anon` وإبقاء `SELECT` فقط (الكتابة عبر `adjust_stock`/`set_stock` حصراً) | 000006 ✅ مطبّق 2026-11-29 |
+| Table | `customers`, `customer_contacts`, `leads`, `lead_activities`, `follow_ups` | 000007 ✅ مطبّق 2026-11-29 |
+| Function | `convert_lead_to_customer(uuid)` (SECURITY DEFINER)، `log_lead_stage_change()` (SECURITY DEFINER، Trigger)، `leads_before_write()`, `follow_ups_before_write()` | 000007 ✅ مطبّق 2026-11-29 |
+| Trigger | `customers_updated_at`, `leads_before_write`, `leads_updated_at`, `leads_log_stage_change`, `follow_ups_before_write`, `follow_ups_updated_at` | 000007 ✅ مطبّق 2026-11-29 |
+| Policies | 6 سياسات، كلها لمدير المؤسسة فقط (لا قراءة عامة إطلاقاً)؛ `lead_activities`: قراءة + إدراج للملاحظات اليدوية فقط (بلا UPDATE/DELETE) | 000007 ✅ مطبّق 2026-11-29 |
+| Grants | سحب الصلاحيات الافتراضية عن `anon`/`authenticated` ثم منح صريح: `ALL` على 4 جداول، و`SELECT, INSERT` فقط على `lead_activities`؛ دوال الـ Trigger بلا `EXECUTE` لأحد | 000007 ✅ مطبّق 2026-11-29 |
 
 ### الاعتماد على كائنات مشتركة (قراءة فقط)
 `public.organizations(id)`, `public.profiles(id, email, full_name, phone, created_at)`, `public.organization_members(organization_id, user_id, role)`, `auth.uid()`.

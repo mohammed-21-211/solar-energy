@@ -130,6 +130,96 @@ export interface LowStockProduct {
   is_out_of_stock: boolean
 }
 
+// --- CRM (المرحلة 4) ---
+export type CustomerType = 'individual' | 'company'
+export type ContactSource = 'website' | 'calculator' | 'whatsapp' | 'phone' | 'referral' | 'walk_in' | 'social' | 'other'
+
+export interface Customer {
+  id: string
+  organization_id: string
+  customer_type: CustomerType
+  name: string
+  company_name: string
+  phone: string
+  phone_secondary: string
+  email: string
+  governorate: string
+  address: string
+  source: ContactSource
+  notes: string
+  is_active: boolean
+  created_by: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface CustomerContact {
+  id: string
+  organization_id: string
+  customer_id: string
+  name: string
+  job_title: string
+  phone: string
+  email: string
+  is_primary: boolean
+  created_at: string
+}
+
+export type LeadStage = 'new' | 'contacted' | 'site_visit' | 'quoted' | 'negotiation' | 'won' | 'lost'
+
+export interface Lead {
+  id: string
+  organization_id: string
+  name: string
+  phone: string
+  email: string
+  governorate: string
+  source: ContactSource
+  interest: string
+  expected_value: number | null
+  currency: string
+  stage: LeadStage
+  lost_reason: string
+  expected_close_date: string | null
+  customer_id: string | null
+  notes: string
+  closed_at: string | null
+  created_by: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type LeadActivityType = 'note' | 'call' | 'whatsapp' | 'visit' | 'email' | 'stage_change' | 'converted'
+
+export interface LeadActivity {
+  id: string
+  organization_id: string
+  lead_id: string
+  activity_type: LeadActivityType
+  body: string
+  from_stage: LeadStage | null
+  to_stage: LeadStage | null
+  created_by: string | null
+  created_at: string
+}
+
+export type FollowUpStatus = 'pending' | 'done' | 'cancelled'
+
+export interface FollowUp {
+  id: string
+  organization_id: string
+  lead_id: string | null
+  customer_id: string | null
+  title: string
+  note: string
+  due_at: string
+  status: FollowUpStatus
+  completed_at: string | null
+  created_by: string | null
+  created_at: string
+  updated_at: string
+}
+
 // --- الطلبات ---
 export type OrderStatus = 'pending' | 'confirmed' | 'shipped' | 'delivered' | 'cancelled'
 

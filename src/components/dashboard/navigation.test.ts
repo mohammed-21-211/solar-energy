@@ -32,3 +32,23 @@ describe('buildBreadcrumbs', () => {
     expect(buildBreadcrumbs('/admin/unknown')).toEqual([{ label: 'لوحة التحكم', to: '/admin' }])
   })
 })
+
+describe('وحدة العملاء (CRM)', () => {
+  it('عناصر القائمة الثلاثة موجودة في مجموعة «العملاء»', async () => {
+    const { DASHBOARD_NAV } = await import('./navigation')
+    const group = DASHBOARD_NAV.find(g => g.label === 'العملاء')
+    expect(group?.items.map(i => i.to)).toEqual(['/admin/customers', '/admin/leads', '/admin/follow-ups'])
+  })
+
+  it('ملف العميل يطابق قسم العملاء في المسار', () => {
+    expect(buildBreadcrumbs('/admin/customers/abc')).toEqual([
+      { label: 'لوحة التحكم', to: '/admin' },
+      { label: 'العملاء' },
+    ])
+  })
+
+  it('صفحتا العملاء المحتملين والمتابعات', () => {
+    expect(buildBreadcrumbs('/admin/leads')[1]).toEqual({ label: 'العملاء المحتملون' })
+    expect(buildBreadcrumbs('/admin/follow-ups')[1]).toEqual({ label: 'المتابعات' })
+  })
+})
