@@ -16,6 +16,7 @@ export default function Footer() {
   const year = new Date().getFullYear()
   const address = fullAddress(company)
   const tel = telUrl(company.phone)
+  const telAlt = telUrl(company.phoneAlt)
   const wa = whatsappUrl(company.whatsapp)
   const socials = [
     { key: 'facebook', label: 'فيسبوك', url: company.social.facebook },
@@ -65,6 +66,14 @@ export default function Footer() {
                     <a href={tel} className="inline-flex items-center gap-2.5 hover:text-white">
                       <Phone className="w-4 h-4 text-accent-400" aria-hidden />
                       <span dir="ltr" className="nums">{company.phone}</span>
+                    </a>
+                  </li>
+                )}
+                {telAlt && (
+                  <li>
+                    <a href={telAlt} className="inline-flex items-center gap-2.5 hover:text-white">
+                      <Phone className="w-4 h-4 text-accent-400" aria-hidden />
+                      <span dir="ltr" className="nums">{company.phoneAlt}</span>
                     </a>
                   </li>
                 )}

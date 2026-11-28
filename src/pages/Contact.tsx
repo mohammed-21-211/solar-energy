@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Clock, Mail, MapPin, Phone, Send } from 'lucide-react'
+import { Clock, Globe, Mail, MapPin, Phone, Send } from 'lucide-react'
 import { useCompany } from '../context/CompanyContext'
 import { fullAddress, hasContactInfo } from '../config/company'
 import { telUrl, whatsappUrl } from '../lib/whatsapp'
@@ -105,9 +105,15 @@ export default function Contact() {
                 </div>
                 <ul className="space-y-3 text-sm">
                   {company.phone && <ContactLine icon={Phone} label="الهاتف"><span dir="ltr" className="nums">{company.phone}</span></ContactLine>}
+                  {company.phoneAlt && <ContactLine icon={Phone} label="رقم إضافي"><span dir="ltr" className="nums">{company.phoneAlt}</span></ContactLine>}
                   {company.whatsapp && <ContactLine icon={WhatsAppIcon} label="واتساب"><span dir="ltr" className="nums">{company.whatsapp}</span></ContactLine>}
                   {company.email && <ContactLine icon={Mail} label="البريد"><a href={`mailto:${company.email}`} dir="ltr" className="hover:underline">{company.email}</a></ContactLine>}
                   {address && <ContactLine icon={MapPin} label="العنوان">{address}</ContactLine>}
+                  {company.website && (
+                    <ContactLine icon={Globe} label="الموقع">
+                      <a href={company.website} target="_blank" rel="noopener noreferrer" dir="ltr" className="hover:underline">{company.website}</a>
+                    </ContactLine>
+                  )}
                   {company.workingHours && <ContactLine icon={Clock} label="ساعات العمل">{company.workingHours}</ContactLine>}
                 </ul>
               </>

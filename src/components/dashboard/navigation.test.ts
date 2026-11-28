@@ -21,6 +21,13 @@ describe('buildBreadcrumbs', () => {
     ])
   })
 
+  it('صفحة الإعدادات', () => {
+    expect(buildBreadcrumbs('/admin/settings')).toEqual([
+      { label: 'لوحة التحكم', to: '/admin' },
+      { label: 'الإعدادات' },
+    ])
+  })
+
   it('مسار غير معروف يعرض الجذر فقط', () => {
     expect(buildBreadcrumbs('/admin/unknown')).toEqual([{ label: 'لوحة التحكم', to: '/admin' }])
   })

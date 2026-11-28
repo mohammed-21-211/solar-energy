@@ -57,6 +57,13 @@
 - المفاتيح الخارجية من جداولنا إلى `public.organizations` و`public.profiles` تضيف قيوداً داخلية (RI triggers) على هذين الجدولين: حذف مؤسسة أو ملف شخصي يحذف بياناته في جداولنا تلقائياً (`ON DELETE CASCADE`). لا يتغير أي سلوك للتطبيقات الأخرى.
 - لا تعديل على `supabase_migrations` ولا على أي schema أخرى.
 
+### تجربة محلية لترحيلَي R4 (2026-11-28 — PGlite، بلا اتصال بالقاعدة المشتركة)
+`supabase/checks/local-rls/` — 29 فحصاً ناجحاً · 0 فاشل:
+- الترحيلان 3 و4 يُطبَّقان ويُعاد تطبيقهما بلا أخطاء، وبصمة `public`/`auth` قبلهما وبعدهما **متطابقة**.
+- `company_settings`: الزائر يقرأ ولا يكتب · العميل (عضو عادي) لا يكتب · المدير ينشئ ويعدّل صف مؤسسته · مدير مؤسسة أخرى يقرأ (بيانات عامة) ولا يعدّل ولا يحذف · لا يمكن إنشاء صف باسم مؤسسة أخرى · صف واحد لكل مؤسسة · قيود اللون وjsonb تعمل · Trigger `updated_at` يعمل.
+- التخزين: المدير يرفع في `<org_id>/` لمؤسسته فقط، العميل لا يرفع، وسياساتنا لا تفتح أي bucket آخر، والشعار مقروء للزوار.
+- التراجع يحذف الجدول والـ bucket والسياسات ويترك جداول المشروع السابقة والمشتركة سليمة.
+
 ## 2. الوضع الحالي (من ملفات الترحيل في المستودع)
 
 ### الترحيلات الفعّالة
@@ -148,6 +155,9 @@ solar_energy_syria.saved_calculations
 | Policies | 11 سياسة على جداول المشروع (انظر §2) | 000002 |
 | Grants | USAGE/SELECT/ALL/EXECUTE على schema المشروع لـ anon/authenticated/service_role | 000002 |
 | Storage bucket | `product-images` (⚠️ غير موثّق — للتحقق) | يدوي |
+| Table | `company_settings` (+ Trigger `company_settings_updated_at` + سياستا RLS) | 000003 ✅ مطبّق 2026-11-28 |
+| Function | `can_manage_branding(text)` | 000004 ✅ مطبّق 2026-11-28 |
+| Storage bucket | `shams-pro-branding` + 4 سياسات `shams_pro_branding_*` على `storage.objects` (مقيّدة بـ bucket المشروع) | 000004 ✅ مطبّق 2026-11-28 |
 
 ### الاعتماد على كائنات مشتركة (قراءة فقط)
 `public.organizations(id)`, `public.profiles(id, email, full_name, phone, created_at)`, `public.organization_members(organization_id, user_id, role)`, `auth.uid()`.
@@ -237,3 +247,19 @@ select version, name from supabase_migrations.schema_migrations order by version
 - **أثره:** صف واحد. لا توجد Triggers على الجدول.
 - **التحقق:** داخل معاملة أُلغيت بعدها: `is_org_admin = true`، والإضافة والتعديل والحذف على المنتجات نجحت، ولم تبقَ بيانات تجريبية.
 - **التراجع:** `UPDATE public.organization_members SET user_id = NULL WHERE organization_id = <المؤسسة> AND role = 'owner'`.
+
+### 2026-11-28: تطبيق ترحيلَي R4 (3 و4) على القاعدة المشتركة (بموافقة صاحب المشروع)
+- **الطريقة:** `supabase db query --linked -f <ملف>` لكل ترحيل. **لم يُستخدم `db push`** ولم يُمسّ `supabase_migrations`.
+- **ما أُنشئ:**
+  - داخل `solar_energy_syria`: جدول `company_settings` (RLS مفعّل، سياستان: قراءة عامة + كتابة لمدير المؤسسة)، Trigger `company_settings_updated_at`، ودالة `can_manage_branding(text)`.
+  - خارجها وبشكل مقصود وضيّق: bucket `shams-pro-branding` (عام، ١ ميغابايت، صور فقط) و4 سياسات `shams_pro_branding_*` على `storage.objects` مقيّدة بـ `bucket_id` الخاص بنا.
+- **إثبات العزل:** بصمة `supabase/checks/isolation_fingerprint.sql` قبل وبعد:
+  - بعد الترحيل 3: **كل البصمات متطابقة** (columns / funcs / policies / schemas / triggers).
+  - بعد الترحيل 4: تغيّرت `policies_md5` فقط، والفرق المُقارَن سطراً بسطر هو **إضافة سياساتنا الأربع لا غير** (سياسات `case-media` و`cms` و`x-rays` كما هي)، وbuckets التطبيقات الأخرى بلا تغيير.
+- **فحص RLS حيّ** داخل معاملة أُلغيت بعدها (لم يبقَ أي صف — `count = 0` بعدها):
+  - الزائر: يقرأ الإعدادات، والكتابة مرفوضة (42501).
+  - مدير المؤسسة: `is_org_admin = true`، الإنشاء والتعديل ناجحان، والكتابة باسم مؤسسة أخرى مرفوضة (42501)، وقيد صيغة اللون يرفض نصاً (23514).
+  - `can_manage_branding`: `true` لمسار مؤسسته فقط، و`false` لمسار مؤسسة أخرى أو مسار بلا مجلد.
+  - مستخدم غير عضو: `is_org_admin = false`، تعديله لا يصيب أي صف (`rows=0`)، ورفع ملف في bucket الهوية مرفوض (42501)، لكنه يقرأ الهوية (بيانات عامة بقصد).
+- **ذاكرة PostgREST:** الجدول ظهر في الـ API مباشرة (`GET /rest/v1/company_settings` ⇒ 200) بلا أي إعداد يدوي إضافي، لأن `solar_energy_syria` مكشوفة أصلاً.
+- **التراجع:** `supabase/rollback/20260711_company_settings_down.sql` و`20260711_branding_storage_down.sql` (احذف ملفات الـ bucket قبل الثاني).

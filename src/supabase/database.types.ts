@@ -153,6 +153,95 @@ export type Database = {
         }
         Relationships: []
       }
+      // إعدادات هوية الشركة — صف واحد لكل مؤسسة (R4)
+      company_settings: {
+        Row: {
+          organization_id: string
+          name: string
+          short_name: string
+          logo_url: string
+          favicon_url: string
+          tagline: string
+          description: string
+          hero_title: string
+          hero_subtitle: string
+          about: string
+          primary_color: string
+          accent_color: string
+          phone: string
+          phone_alt: string
+          whatsapp: string
+          email: string
+          website: string
+          address: string
+          city: string
+          governorate: string
+          working_hours: string
+          social: Json
+          solutions: Json
+          services: Json
+          stats: Json
+          created_at: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          organization_id: string
+          name?: string
+          short_name?: string
+          logo_url?: string
+          favicon_url?: string
+          tagline?: string
+          description?: string
+          hero_title?: string
+          hero_subtitle?: string
+          about?: string
+          primary_color?: string
+          accent_color?: string
+          phone?: string
+          phone_alt?: string
+          whatsapp?: string
+          email?: string
+          website?: string
+          address?: string
+          city?: string
+          governorate?: string
+          working_hours?: string
+          social?: Json
+          solutions?: Json
+          services?: Json
+          stats?: Json
+          updated_by?: string | null
+        }
+        Update: {
+          name?: string
+          short_name?: string
+          logo_url?: string
+          favicon_url?: string
+          tagline?: string
+          description?: string
+          hero_title?: string
+          hero_subtitle?: string
+          about?: string
+          primary_color?: string
+          accent_color?: string
+          phone?: string
+          phone_alt?: string
+          whatsapp?: string
+          email?: string
+          website?: string
+          address?: string
+          city?: string
+          governorate?: string
+          working_hours?: string
+          social?: Json
+          solutions?: Json
+          services?: Json
+          stats?: Json
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
     }
     Views: {
       // View للقراءة فقط فوق الجدول المشترك public.profiles
@@ -179,6 +268,10 @@ export type Database = {
     Functions: {
       is_org_admin: {
         Args: { org_id: string }
+        Returns: boolean
+      }
+      can_manage_branding: {
+        Args: { object_name: string }
         Returns: boolean
       }
     }

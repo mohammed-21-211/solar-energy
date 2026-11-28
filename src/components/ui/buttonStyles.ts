@@ -6,7 +6,7 @@ export type ButtonSize = 'sm' | 'md' | 'lg'
 const VARIANTS: Record<ButtonVariant, string> = {
   primary:   'bg-primary-500 text-surface border-primary-500 hover:bg-primary-600 hover:border-primary-600',
   // الذهبي تعبئة فقط مع نص داكن (قاعدة التباين)
-  accent:    'bg-accent-400 text-neutral-900 border-accent-400 hover:bg-accent-300 hover:border-accent-300',
+  accent:    'bg-accent-400 text-neutral-900 dark:text-neutral-50 border-accent-400 hover:bg-accent-300 hover:border-accent-300',
   secondary: 'bg-surface text-fg border-neutral-300 hover:bg-neutral-100 hover:border-neutral-400',
   ghost:     'bg-transparent text-fg border-transparent hover:bg-neutral-100',
   danger:    'bg-danger-600 text-white border-danger-600 hover:bg-danger-700 hover:border-danger-700',

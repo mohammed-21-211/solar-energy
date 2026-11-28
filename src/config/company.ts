@@ -2,10 +2,10 @@
 // إعدادات الشركة — القيم الافتراضية المحايدة
 //
 // مصدر واحد لكل بيانات الهوية والتواصل والمحتوى في الموقع العام.
-// في R4 تُحمَّل هذه القيم من جدول company_settings ويعدّلها مدير الشركة
-// من لوحة التحكم؛ حتى ذلك الحين:
-//   • الاسم والنصوص: قيم محايدة هنا.
-//   • التواصل: من متغيرات البيئة الاختيارية (VITE_COMPANY_*) — انظر .env.example.
+// هذه القيم هي الاحتياطي: تُستخدم قبل تحميل صف company_settings من القاعدة،
+// ولكل حقل نصّي يتركه المدير فارغاً في الإعدادات (انظر lib/companySettings.ts).
+//   • التواصل: من متغيرات البيئة الاختيارية (VITE_COMPANY_*) — انظر .env.example،
+//     وتتجاوزها قيم الإعدادات المحفوظة في القاعدة.
 //
 // القاعدة: أي حقل فارغ لا يظهر في الواجهة (لا روابط "#" ولا أرقام وهمية).
 // ======================================================
@@ -39,14 +39,23 @@ export interface CompanySettings {
   shortName: string
   /** رابط صورة الشعار — فارغ = شعار نصي بأيقونة شمس */
   logoUrl: string
+  /** أيقونة المتصفح — فارغ = الأيقونة الافتراضية في public/favicon.svg */
+  faviconUrl: string
   tagline: string
   description: string
   heroTitle: string
   heroSubtitle: string
   about: string
+  /** اللون الأساسي (HEX) — تُشتق منه درجات الواجهة في lib/brand.ts */
+  primaryColor: string
+  /** لون التمييز الذهبي (HEX) — تعبئة فقط مع نص داكن */
+  accentColor: string
   phone: string
+  /** رقم ثانٍ اختياري */
+  phoneAlt: string
   whatsapp: string
   email: string
+  website: string
   address: string
   city: string
   governorate: string
@@ -69,6 +78,7 @@ export const DEFAULT_COMPANY: CompanySettings = {
   name: envText('VITE_COMPANY_NAME') || 'شمس سوريا',
   shortName: envText('VITE_COMPANY_SHORT_NAME') || 'شمس',
   logoUrl: '',
+  faviconUrl: '',
   tagline: 'حلول الطاقة الشمسية',
   description:
     'دراسة وتوريد وتركيب منظومات الطاقة الشمسية للمنازل والمزارع والمنشآت التجارية والصناعية.',
@@ -77,9 +87,13 @@ export const DEFAULT_COMPANY: CompanySettings = {
     'نحسب احتياجك الفعلي، ونورّد الألواح والبطاريات والإنفرترات المناسبة، ونركّب المنظومة ونتابع صيانتها.',
   about:
     'نعمل في تصميم وتركيب منظومات الطاقة الشمسية. نبدأ من استهلاكك الحقيقي ونقترح منظومة بحجم مناسب، بلا مبالغة في المكوّنات ولا نقص يسبب انقطاعاً.',
+  primaryColor: '#1E5B45',
+  accentColor: '#F2B53A',
   phone: envText('VITE_COMPANY_PHONE'),
+  phoneAlt: '',
   whatsapp: envText('VITE_COMPANY_WHATSAPP'),
   email: envText('VITE_COMPANY_EMAIL'),
+  website: '',
   address: envText('VITE_COMPANY_ADDRESS'),
   city: '',
   governorate: '',
@@ -102,7 +116,7 @@ export const DEFAULT_COMPANY: CompanySettings = {
 
 /** هل لدى الشركة أي وسيلة تواصل معبّأة؟ */
 export function hasContactInfo(c: CompanySettings): boolean {
-  return Boolean(c.phone || c.whatsapp || c.email || c.address)
+  return Boolean(c.phone || c.phoneAlt || c.whatsapp || c.email || c.address)
 }
 
 /** العنوان الكامل من الأجزاء المعبّأة فقط */

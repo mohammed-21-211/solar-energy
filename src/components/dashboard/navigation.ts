@@ -1,4 +1,4 @@
-import { LayoutDashboard, Package, ShoppingCart, type LucideIcon } from 'lucide-react'
+import { LayoutDashboard, Package, Settings, ShoppingCart, type LucideIcon } from 'lucide-react'
 
 // ======================================================
 // قائمة لوحة التحكم ومسارات Breadcrumbs — مصدر واحد
@@ -31,6 +31,12 @@ export const DASHBOARD_NAV: NavGroup[] = [
     items: [
       { to: `${DASHBOARD_ROOT}/orders`, label: 'الطلبات', icon: ShoppingCart },
       { to: `${DASHBOARD_ROOT}/products`, label: 'المنتجات', icon: Package },
+    ],
+  },
+  {
+    label: 'النظام',
+    items: [
+      { to: `${DASHBOARD_ROOT}/settings`, label: 'الإعدادات', icon: Settings },
     ],
   },
 ]
