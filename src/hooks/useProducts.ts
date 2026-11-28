@@ -8,6 +8,7 @@ import type { Product, ProductCategory, ProductFilter } from '../types'
 
 export const DEFAULT_FILTER: ProductFilter = {
   category: 'all',
+  categoryId: 'all',
   minPrice: 0,
   maxPrice: 100_000_000,
   searchQuery: '',
@@ -27,8 +28,10 @@ export function useProducts(initialFilter?: Partial<ProductFilter>) {
     try {
       let query = supabase.from('products').select('*').eq('organization_id', ORGANIZATION_ID)
 
-      // تطبيق فلتر الفئة
-      if (filter.category !== 'all') {
+      // تطبيق فلتر الفئة: فئة الكتالوج أولاً، وإلا الفئة القديمة
+      if (filter.categoryId && filter.categoryId !== 'all') {
+        query = query.eq('category_id', filter.categoryId)
+      } else if (filter.category !== 'all') {
         query = query.eq('category', filter.category)
       }
 
@@ -83,6 +86,7 @@ export function useProducts(initialFilter?: Partial<ProductFilter>) {
 export function isFilterActive(filter: ProductFilter): boolean {
   return (
     filter.category !== DEFAULT_FILTER.category ||
+    (filter.categoryId ?? 'all') !== 'all' ||
     filter.minPrice !== DEFAULT_FILTER.minPrice ||
     filter.maxPrice !== DEFAULT_FILTER.maxPrice ||
     filter.searchQuery.trim() !== ''
@@ -171,15 +175,16 @@ export function useRelatedProducts(category: ProductCategory | undefined, exclud
 export function useAdminProducts() {
   const [isSubmitting, setIsSubmitting] = useState(false)
 
-  const createProduct = async (productData: Omit<Product, 'id' | 'created_at'>) => {
+  /** ينشئ المنتج ويُرجع معرّفه (يُستخدم لتسجيل الرصيد الافتتاحي بعده) */
+  const createProduct = async (productData: Partial<Omit<Product, 'id' | 'created_at'>>) => {
     setIsSubmitting(true)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { error } = await (supabase.from('products') as any).insert({
-      ...productData,
-      organization_id: ORGANIZATION_ID,
-    })
+    const { data, error } = await (supabase.from('products') as any)
+      .insert({ ...productData, organization_id: ORGANIZATION_ID })
+      .select('id')
+      .single()
     setIsSubmitting(false)
-    return { error: error?.message ?? null }
+    return { error: error?.message ?? null, id: (data as { id: string } | null)?.id ?? null }
   }
 
   const updateProduct = async (id: string, updates: Partial<Omit<Product, 'id' | 'created_at'>>) => {

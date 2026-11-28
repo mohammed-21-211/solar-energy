@@ -24,6 +24,17 @@ export type Database = {
           stock_quantity: number
           is_featured: boolean
           created_at: string
+          sku: string | null
+          barcode: string | null
+          category_id: string | null
+          brand_id: string | null
+          model: string
+          specs: Json
+          min_stock: number
+          status: 'active' | 'inactive' | 'discontinued'
+          warranty_months: number | null
+          datasheet_url: string
+          updated_at: string
         }
         Insert: {
           id?: string
@@ -39,6 +50,16 @@ export type Database = {
           stock_quantity?: number
           is_featured?: boolean
           created_at?: string
+          sku?: string | null
+          barcode?: string | null
+          category_id?: string | null
+          brand_id?: string | null
+          model?: string
+          specs?: Json
+          min_stock?: number
+          status?: 'active' | 'inactive' | 'discontinued'
+          warranty_months?: number | null
+          datasheet_url?: string
         }
         Update: {
           organization_id?: string
@@ -52,7 +73,158 @@ export type Database = {
           voltage?: number | null
           stock_quantity?: number
           is_featured?: boolean
+          sku?: string | null
+          barcode?: string | null
+          category_id?: string | null
+          brand_id?: string | null
+          model?: string
+          specs?: Json
+          min_stock?: number
+          status?: 'active' | 'inactive' | 'discontinued'
+          warranty_months?: number | null
+          datasheet_url?: string
         }
+        Relationships: []
+      }
+      product_categories: {
+        Row: {
+          id: string
+          organization_id: string
+          name: string
+          slug: string
+          description: string
+          legacy_key: 'panel' | 'battery' | 'inverter' | 'accessory' | null
+          sort_order: number
+          is_active: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          organization_id: string
+          name: string
+          slug: string
+          description?: string
+          legacy_key?: 'panel' | 'battery' | 'inverter' | 'accessory' | null
+          sort_order?: number
+          is_active?: boolean
+        }
+        Update: {
+          name?: string
+          slug?: string
+          description?: string
+          legacy_key?: 'panel' | 'battery' | 'inverter' | 'accessory' | null
+          sort_order?: number
+          is_active?: boolean
+        }
+        Relationships: []
+      }
+      product_brands: {
+        Row: {
+          id: string
+          organization_id: string
+          name: string
+          country: string
+          website: string
+          is_active: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          organization_id: string
+          name: string
+          country?: string
+          website?: string
+          is_active?: boolean
+        }
+        Update: {
+          name?: string
+          country?: string
+          website?: string
+          is_active?: boolean
+        }
+        Relationships: []
+      }
+      suppliers: {
+        Row: {
+          id: string
+          organization_id: string
+          name: string
+          contact_name: string
+          phone: string
+          email: string
+          address: string
+          notes: string
+          is_active: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          organization_id: string
+          name: string
+          contact_name?: string
+          phone?: string
+          email?: string
+          address?: string
+          notes?: string
+          is_active?: boolean
+        }
+        Update: {
+          name?: string
+          contact_name?: string
+          phone?: string
+          email?: string
+          address?: string
+          notes?: string
+          is_active?: boolean
+        }
+        Relationships: []
+      }
+      product_costs: {
+        Row: {
+          product_id: string
+          organization_id: string
+          purchase_price: number | null
+          cost_currency: string
+          supplier_id: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          product_id: string
+          organization_id: string
+          purchase_price?: number | null
+          cost_currency?: string
+          supplier_id?: string | null
+          updated_by?: string | null
+        }
+        Update: {
+          purchase_price?: number | null
+          cost_currency?: string
+          supplier_id?: string | null
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
+      inventory_movements: {
+        Row: {
+          id: string
+          organization_id: string
+          product_id: string
+          movement_type: 'initial' | 'purchase' | 'sale' | 'return' | 'adjustment' | 'damage' | 'loss'
+          quantity_change: number
+          resulting_stock: number
+          unit_cost: number | null
+          reference_type: string | null
+          reference_id: string | null
+          note: string
+          created_by: string | null
+          created_at: string
+        }
+        Insert: never
+        Update: never
         Relationships: []
       }
       orders: {
@@ -264,6 +436,21 @@ export type Database = {
         }
         Relationships: []
       }
+      // تنبيهات نقص المخزون (المرحلة 3)
+      low_stock_products: {
+        Row: {
+          id: string
+          organization_id: string
+          name: string
+          sku: string | null
+          category_id: string | null
+          stock_quantity: number
+          min_stock: number
+          status: string
+          is_out_of_stock: boolean
+        }
+        Relationships: []
+      }
     }
     Functions: {
       is_org_admin: {
@@ -273,6 +460,22 @@ export type Database = {
       can_manage_branding: {
         Args: { object_name: string }
         Returns: boolean
+      }
+      adjust_stock: {
+        Args: {
+          p_product_id: string
+          p_quantity_change: number
+          p_movement_type?: string
+          p_note?: string
+          p_unit_cost?: number | null
+          p_reference_type?: string | null
+          p_reference_id?: string | null
+        }
+        Returns: number
+      }
+      set_stock: {
+        Args: { p_product_id: string; p_new_quantity: number; p_note?: string }
+        Returns: number
       }
     }
     Enums: Record<string, never>

@@ -28,6 +28,8 @@ const DashboardLayout = lazy(() => import('./components/dashboard/DashboardLayou
 const AdminOverview   = lazy(() => import('./pages/admin/Overview'))
 const AdminOrders     = lazy(() => import('./pages/admin/Orders'))
 const AdminProducts   = lazy(() => import('./pages/admin/Products'))
+const AdminCatalog    = lazy(() => import('./pages/admin/Catalog'))
+const AdminInventory  = lazy(() => import('./pages/admin/Inventory'))
 const AdminSettings   = lazy(() => import('./pages/admin/Settings'))
 
 // --- معرض المكوّنات: وضع التطوير فقط — الشرط يُحذف كلياً من نسخة الإنتاج ---
@@ -98,7 +100,9 @@ export default function App() {
             >
               <Route index           element={<AdminOverview />} />
               <Route path="orders"   element={<AdminOrders />} />
-              <Route path="products" element={<AdminProducts />} />
+              <Route path="products"  element={<AdminProducts />} />
+              <Route path="catalog"   element={<AdminCatalog />} />
+              <Route path="inventory" element={<AdminInventory />} />
               <Route path="settings" element={<AdminSettings />} />
             </Route>
 

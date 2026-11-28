@@ -57,6 +57,28 @@
 - المفاتيح الخارجية من جداولنا إلى `public.organizations` و`public.profiles` تضيف قيوداً داخلية (RI triggers) على هذين الجدولين: حذف مؤسسة أو ملف شخصي يحذف بياناته في جداولنا تلقائياً (`ON DELETE CASCADE`). لا يتغير أي سلوك للتطبيقات الأخرى.
 - لا تعديل على `supabase_migrations` ولا على أي schema أخرى.
 
+### فحص القاعدة الحيّة قبل المرحلة 3 (2026-11-29 — قراءة فقط)
+| البند | النتيجة |
+|---|---|
+| schema المشروع | 7 كائنات: 5 جداول (products, orders, order_items, saved_calculations, company_settings) + Viewان |
+| عدد الصفوف | **صفر في كل جداول المشروع** — لا بيانات حقيقية بعد، فلا حاجة لنقل بيانات مع ترحيل المرحلة 3 |
+| أعمدة `products` | 13 عموداً كما في الترحيل 1، وقيد `category` على القيم الأربع ما زال قائماً |
+| schemas الأخرى | `clinic`, `cms`, `expense` كما هي — لم يتغير شيء منذ آخر ترحيل |
+| Buckets | `case-media`, `media`, `x-rays`, `shams-pro-branding` (لنا) |
+| المؤسسات | 14 مؤسسة في `public.organizations` (معظمها شخصية من `handle_new_user`) |
+
+### تجربة محلية لترحيل المرحلة 3 (2026-11-29 — PGlite، بلا اتصال بالقاعدة المشتركة)
+`supabase/checks/local-rls/run.mjs` — **71 فحصاً ناجحاً · 0 فاشل** (كانت 29 قبل المرحلة 3):
+- الترحيل 5 يُطبَّق ويُعاد تطبيقه بلا أخطاء، وبصمة `public`/`auth`/`storage` قبله وبعده **متطابقة**.
+- الفئات والعلامات: الزائر يقرأ ولا يكتب، العميل لا يكتب، المدير يكتب لمؤسسته فقط، وقيود الـ slug و`legacy_key` والفرادة تعمل.
+- الموردون وأسعار الشراء: **لا يقرؤها الزائر ولا العميل ولا مدير مؤسسة أخرى** (صفر صفوف أو رفض صلاحية).
+- `adjust_stock`: يزيد وينقص ويسجّل الحركة بالرصيد الناتج ومنفّذها؛ يرفض المخزون السالب بلا أي أثر على الرصيد أو السجل؛ يرفض غير المدير ومدير المؤسسة الأخرى والكمية صفر والمنتج غير الموجود.
+- `set_stock`: يضبط الرصيد ويسجّل الفرق كتسوية، ولا يسجّل حركة إن لم يتغيّر شيء، ويرفض السالب.
+- السجل غير قابل للكتابة ولا التعديل ولا الحذف من أي دور (الكتابة عبر الدالة فقط).
+- تعديل `stock_quantity` مباشرة مرفوض (`STOCK_VIA_RPC_ONLY`) بينما تعديل بقية الحقول يعمل.
+- `low_stock_products` يُظهر المنتج عند بلوغ حدّه الأدنى ويُخفيه بعد التوريد.
+- التراجع يحذف كل كائنات المرحلة 3 ويُبقي المنتجات والجداول المشتركة سليمة.
+
 ### تجربة محلية لترحيلَي R4 (2026-11-28 — PGlite، بلا اتصال بالقاعدة المشتركة)
 `supabase/checks/local-rls/` — 29 فحصاً ناجحاً · 0 فاشل:
 - الترحيلان 3 و4 يُطبَّقان ويُعاد تطبيقهما بلا أخطاء، وبصمة `public`/`auth` قبلهما وبعدهما **متطابقة**.
@@ -158,6 +180,12 @@ solar_energy_syria.saved_calculations
 | Table | `company_settings` (+ Trigger `company_settings_updated_at` + سياستا RLS) | 000003 ✅ مطبّق 2026-11-28 |
 | Function | `can_manage_branding(text)` | 000004 ✅ مطبّق 2026-11-28 |
 | Storage bucket | `shams-pro-branding` + 4 سياسات `shams_pro_branding_*` على `storage.objects` (مقيّدة بـ bucket المشروع) | 000004 ✅ مطبّق 2026-11-28 |
+| Table | `product_categories`, `product_brands`, `suppliers`, `product_costs`, `inventory_movements` | 000005 ⏳ مختبر محلياً — بانتظار التطبيق |
+| Columns | أعمدة جديدة على `products`: sku, barcode, category_id, brand_id, model, specs, min_stock, status, warranty_months, datasheet_url, updated_at | 000005 ⏳ |
+| View | `low_stock_products` (security_invoker) | 000005 ⏳ |
+| Function | `adjust_stock(...)`, `set_stock(...)` (SECURITY DEFINER)، `sync_product_legacy_category()`, `block_direct_stock_change()` | 000005 ⏳ |
+| Trigger | `products_updated_at`, `products_sync_legacy_category`, `products_block_direct_stock_change` | 000005 ⏳ |
+| Policies | 7 سياسات: قراءة عامة + كتابة للمدير على الفئات والعلامات، ومدير فقط على الموردين والتكاليف، وقراءة المدير لسجل الحركات (بلا أي سياسة كتابة) | 000005 ⏳ |
 
 ### الاعتماد على كائنات مشتركة (قراءة فقط)
 `public.organizations(id)`, `public.profiles(id, email, full_name, phone, created_at)`, `public.organization_members(organization_id, user_id, role)`, `auth.uid()`.

@@ -1,9 +1,14 @@
-import type { ProductCategory } from '../types'
+import type { Product, ProductCategory, ProductStatus } from '../types'
 
 // ======================================================
 // التحقق من نموذج المنتج — منطق خالص بلا React (مثل authValidation)
 // كل رسالة خطأ تظهر تحت حقلها في الدرج الجانبي.
 // ======================================================
+
+export interface SpecRow {
+  key: string
+  value: string
+}
 
 export interface ProductForm {
   name: string
@@ -16,6 +21,21 @@ export interface ProductForm {
   voltage: string
   stock_quantity: string
   is_featured: boolean
+
+  // --- المرحلة 3 ---
+  sku: string
+  barcode: string
+  category_id: string
+  brand_id: string
+  model: string
+  min_stock: string
+  status: ProductStatus
+  warranty_months: string
+  datasheet_url: string
+  specs: SpecRow[]
+  /** تكلفة الشراء والمورّد — تُحفظ في جدول product_costs المنفصل */
+  purchase_price: string
+  supplier_id: string
 }
 
 export type ProductErrors = Partial<Record<keyof ProductForm, string>>
@@ -31,7 +51,25 @@ export const EMPTY_PRODUCT_FORM: ProductForm = {
   voltage: '',
   stock_quantity: '0',
   is_featured: false,
+  sku: '',
+  barcode: '',
+  category_id: '',
+  brand_id: '',
+  model: '',
+  min_stock: '0',
+  status: 'active',
+  warranty_months: '',
+  datasheet_url: '',
+  specs: [],
+  purchase_price: '',
+  supplier_id: '',
 }
+
+export const PRODUCT_STATUS_OPTIONS: Array<{ value: ProductStatus; label: string }> = [
+  { value: 'active', label: 'معروض' },
+  { value: 'inactive', label: 'مخفي' },
+  { value: 'discontinued', label: 'موقوف' },
+]
 
 export const PRODUCT_CATEGORY_OPTIONS: Array<{ value: ProductCategory; label: string }> = [
   { value: 'panel', label: 'لوح شمسي' },
@@ -86,20 +124,70 @@ export function validateProduct(form: ProductForm): ProductErrors {
     e.image_url = 'رابط الصورة يجب أن يبدأ بـ http أو https'
   }
 
+  // --- حقول المرحلة 3 ---
+  const minStock = parseNumber(form.min_stock)
+  if (minStock !== null) {
+    if (Number.isNaN(minStock)) e.min_stock = 'الحد الأدنى يجب أن يكون رقماً'
+    else if (minStock < 0) e.min_stock = 'الحد الأدنى لا يمكن أن يكون سالباً'
+    else if (!Number.isInteger(minStock)) e.min_stock = 'الحد الأدنى عدد صحيح'
+  }
+
+  const warranty = parseNumber(form.warranty_months)
+  if (warranty !== null) {
+    if (Number.isNaN(warranty)) e.warranty_months = 'مدة الضمان يجب أن تكون رقماً'
+    else if (warranty < 0) e.warranty_months = 'مدة الضمان لا يمكن أن تكون سالبة'
+  }
+
+  const purchase = parseNumber(form.purchase_price)
+  if (purchase !== null) {
+    if (Number.isNaN(purchase)) e.purchase_price = 'سعر الشراء يجب أن يكون رقماً'
+    else if (purchase < 0) e.purchase_price = 'سعر الشراء لا يمكن أن يكون سالباً'
+  }
+
+  const datasheet = form.datasheet_url.trim()
+  if (datasheet && !/^https?:\/\/.+/i.test(datasheet)) {
+    e.datasheet_url = 'رابط ملف المواصفات يبدأ بـ http أو https'
+  }
+
+  if (form.specs.some(row => !row.key.trim() && row.value.trim())) {
+    e.specs = 'أدخل اسم الخاصية أو احذف السطر'
+  }
+
   return e
 }
 
-/** الحمولة المرسلة إلى القاعدة — تُستدعى بعد نجاح التحقق فقط */
-export function productPayload(form: ProductForm) {
+/** مواصفات إضافية ⇒ كائن jsonb (الأسطر الفارغة تُحذف) */
+export function specsToObject(rows: SpecRow[]): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const row of rows) {
+    const key = row.key.trim()
+    if (key) out[key] = row.value.trim()
+  }
+  return out
+}
+
+export function specsToRows(specs: Product['specs']): SpecRow[] {
+  if (!specs || typeof specs !== 'object') return []
+  return Object.entries(specs).map(([key, value]) => ({ key, value: value === null ? '' : String(value) }))
+}
+
+/**
+ * الحمولة المرسلة إلى جدول products — تُستدعى بعد نجاح التحقق فقط.
+ * `legacyKey` هو legacy_key للفئة المختارة: يبقي العمود القديم category صالحاً
+ * (القاعدة تضبطه أيضاً عبر Trigger، وهذا يغطي حالة عدم تطبيق الترحيل بعد).
+ * `extended = false` تُرسل الأعمدة القديمة فقط (قبل تطبيق الترحيل 5).
+ */
+export function productPayload(form: ProductForm, options: { legacyKey?: ProductCategory; extended?: boolean } = {}) {
+  const { legacyKey, extended = true } = options
   const num = (v: string) => {
     const n = parseNumber(v)
     return n === null || Number.isNaN(n) ? undefined : n
   }
-  return {
+  const base = {
     name: form.name.trim(),
     description: form.description.trim(),
     price: num(form.price) ?? 0,
-    category: form.category,
+    category: legacyKey ?? form.category,
     image_url: form.image_url.trim(),
     power_watts: num(form.power_watts),
     capacity_kwh: num(form.capacity_kwh),
@@ -107,10 +195,34 @@ export function productPayload(form: ProductForm) {
     stock_quantity: num(form.stock_quantity) ?? 0,
     is_featured: form.is_featured,
   }
+  if (!extended) return base
+
+  return {
+    ...base,
+    sku: form.sku.trim() || null,
+    barcode: form.barcode.trim() || null,
+    category_id: form.category_id || null,
+    brand_id: form.brand_id || null,
+    model: form.model.trim(),
+    min_stock: num(form.min_stock) ?? 0,
+    status: form.status,
+    warranty_months: num(form.warranty_months) ?? null,
+    datasheet_url: form.datasheet_url.trim(),
+    specs: specsToObject(form.specs),
+  }
 }
 
-/** تعبئة النموذج من منتج موجود (للتعديل) */
-export function productToForm(p: {
+/** حمولة جدول التكاليف المنفصل (لا تُرسل مع المنتج لأن قراءة products عامة) */
+export function costPayload(form: ProductForm) {
+  const n = parseNumber(form.purchase_price)
+  return {
+    purchase_price: n === null || Number.isNaN(n) ? null : n,
+    supplier_id: form.supplier_id || null,
+  }
+}
+
+/** أي كائن يشبه المنتج (يقبل null في الحقول الرقمية كما تأتي من القاعدة) */
+export interface ProductLike {
   name: string
   description: string
   price: number
@@ -121,7 +233,20 @@ export function productToForm(p: {
   voltage?: number | null
   stock_quantity: number
   is_featured: boolean
-}): ProductForm {
+  sku?: string | null
+  barcode?: string | null
+  category_id?: string | null
+  brand_id?: string | null
+  model?: string
+  min_stock?: number
+  status?: ProductStatus
+  warranty_months?: number | null
+  datasheet_url?: string
+  specs?: Product['specs']
+}
+
+/** تعبئة النموذج من منتج موجود (للتعديل) */
+export function productToForm(p: ProductLike, cost?: { purchase_price: number | null; supplier_id: string | null } | null): ProductForm {
   const str = (v: number | null | undefined) => (v === null || v === undefined ? '' : String(v))
   return {
     name: p.name,
@@ -134,5 +259,17 @@ export function productToForm(p: {
     voltage: str(p.voltage),
     stock_quantity: String(p.stock_quantity),
     is_featured: p.is_featured,
+    sku: p.sku ?? '',
+    barcode: p.barcode ?? '',
+    category_id: p.category_id ?? '',
+    brand_id: p.brand_id ?? '',
+    model: p.model ?? '',
+    min_stock: String(p.min_stock ?? 0),
+    status: p.status ?? 'active',
+    warranty_months: str(p.warranty_months),
+    datasheet_url: p.datasheet_url ?? '',
+    specs: specsToRows(p.specs),
+    purchase_price: str(cost?.purchase_price),
+    supplier_id: cost?.supplier_id ?? '',
   }
 }

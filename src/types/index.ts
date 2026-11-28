@@ -18,12 +18,15 @@ export interface UserProfile {
 // --- المنتجات ---
 export type ProductCategory = 'panel' | 'battery' | 'inverter' | 'accessory'
 
+export type ProductStatus = 'active' | 'inactive' | 'discontinued'
+
 export interface Product {
   id: string
   organization_id?: string // معرّف المؤسسة (Multi-Tenant)
   name: string
   description: string
   price: number        // بالليرة السورية
+  /** الفئة القديمة (أربع قيم) — تُحدَّث تلقائياً من category_id عبر Trigger */
   category: ProductCategory
   image_url: string
   power_watts?: number   // للألواح: القدرة بالواط
@@ -32,6 +35,99 @@ export interface Product {
   stock_quantity: number
   is_featured: boolean
   created_at: string
+
+  // --- المرحلة 3 (اختيارية حتى تطبيق الترحيل 5) ---
+  sku?: string | null
+  barcode?: string | null
+  category_id?: string | null
+  brand_id?: string | null
+  model?: string
+  specs?: Record<string, string | number | boolean | null>
+  min_stock?: number
+  status?: ProductStatus
+  warranty_months?: number | null
+  datasheet_url?: string
+  updated_at?: string
+}
+
+// --- الكتالوج (المرحلة 3) ---
+export interface ProductCategoryRow {
+  id: string
+  organization_id: string
+  name: string
+  slug: string
+  description: string
+  legacy_key: ProductCategory | null
+  sort_order: number
+  is_active: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface ProductBrand {
+  id: string
+  organization_id: string
+  name: string
+  country: string
+  website: string
+  is_active: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface Supplier {
+  id: string
+  organization_id: string
+  name: string
+  contact_name: string
+  phone: string
+  email: string
+  address: string
+  notes: string
+  is_active: boolean
+  created_at: string
+  updated_at: string
+}
+
+/** تكلفة الشراء والمورّد — بيانات داخلية لا يراها الزوار */
+export interface ProductCost {
+  product_id: string
+  organization_id: string
+  purchase_price: number | null
+  cost_currency: string
+  supplier_id: string | null
+  updated_at: string
+  updated_by: string | null
+}
+
+// --- المخزون (المرحلة 3) ---
+export type MovementType = 'initial' | 'purchase' | 'sale' | 'return' | 'adjustment' | 'damage' | 'loss'
+
+export interface InventoryMovement {
+  id: string
+  organization_id: string
+  product_id: string
+  movement_type: MovementType
+  quantity_change: number
+  resulting_stock: number
+  unit_cost: number | null
+  reference_type: string | null
+  reference_id: string | null
+  note: string
+  created_by: string | null
+  created_at: string
+}
+
+export interface LowStockProduct {
+  id: string
+  organization_id: string
+  name: string
+  sku: string | null
+  category_id: string | null
+  stock_quantity: number
+  min_stock: number
+  status: string
+  is_out_of_stock: boolean
 }
 
 // --- الطلبات ---
@@ -120,6 +216,8 @@ export interface DashboardStats {
 // --- تصفية المنتجات ---
 export interface ProductFilter {
   category: ProductCategory | 'all'
+  /** فئة الكتالوج (المرحلة 3) — تتقدّم على الفئة القديمة عند ضبطها */
+  categoryId?: string | 'all'
   minPrice: number
   maxPrice: number
   searchQuery: string

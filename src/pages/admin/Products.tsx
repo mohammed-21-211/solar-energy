@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react'
-import { ImageOff, Package, Plus, Star } from 'lucide-react'
+import { Boxes, ImageOff, Package, Plus, Star, Trash2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useProducts, useAdminProducts, getCategoryLabel } from '../../hooks/useProducts'
-import { LOW_STOCK_THRESHOLD } from '../../lib/analytics'
+import { useBrands, useCategories, useSuppliers } from '../../hooks/useCatalog'
+import { useProductCosts, useStockActions } from '../../hooks/useInventory'
 import { formatCurrency, formatNumber, formatUnit } from '../../lib/format'
 import {
-  EMPTY_PRODUCT_FORM, PRODUCT_CATEGORY_OPTIONS, productPayload, productToForm, validateProduct,
+  EMPTY_PRODUCT_FORM, PRODUCT_CATEGORY_OPTIONS, PRODUCT_STATUS_OPTIONS,
+  costPayload, productPayload, productToForm, validateProduct,
   type ProductErrors, type ProductForm,
 } from '../../lib/productValidation'
 import PageHeader from '../../components/ui/PageHeader'
@@ -14,14 +16,15 @@ import Button from '../../components/ui/Button'
 import { Badge } from '../../components/ui/Badge'
 import { ConfirmDialog, Drawer } from '../../components/ui/Dialog'
 import { Checkbox, Field, Input, Select, Textarea } from '../../components/ui/Field'
-import type { Product, ProductCategory } from '../../types'
+import StockDrawer from '../../components/admin/StockDrawer'
+import type { Product, ProductCategory, ProductStatus } from '../../types'
 
 // ======================================================
 // إدارة المنتجات — جدول بصور مصغّرة وفلتر الفئة وتنبيه المخزون،
 // والإضافة والتعديل في درج جانبي مع تحقق، والحذف بنافذة تأكيد.
 //
-// ملاحظة: رفع الصور حالياً إمّا رابط خارجي أو تحويل إلى data: URL.
-// الانتقال إلى Supabase Storage يحتاج إنشاء bucket (ترحيل) — مؤجّل إلى R4.
+// المخزون لا يُعدَّل من هذا النموذج: كل تغيير يمر بدرج «حركة مخزون»
+// الذي يستدعي دالة القاعدة adjust_stock فيُسجَّل في سجل الحركات.
 // ======================================================
 
 type ImageSource = 'url' | 'upload'
@@ -31,14 +34,26 @@ const MAX_IMAGE_BYTES = 2 * 1024 * 1024
 export default function AdminProducts() {
   const { products, isLoading, error, refetch } = useProducts()
   const { createProduct, updateProduct, deleteProduct, isSubmitting } = useAdminProducts()
+  const { categories, missingTable: catalogMissing, refetch: refetchCategories } = useCategories()
+  const { brands } = useBrands()
+  const { suppliers } = useSuppliers()
+  const { costs, saveCost, refetch: refetchCosts } = useProductCosts()
+  const { adjustStock } = useStockActions()
 
-  const [categoryFilter, setCategoryFilter] = useState<ProductCategory | 'all'>('all')
+  const extended = !catalogMissing
+
+  const [categoryFilter, setCategoryFilter] = useState<string>('all')
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [editing, setEditing] = useState<Product | null>(null)
   const [form, setForm] = useState<ProductForm>(EMPTY_PRODUCT_FORM)
   const [errors, setErrors] = useState<ProductErrors>({})
   const [imageSource, setImageSource] = useState<ImageSource>('url')
   const [toDelete, setToDelete] = useState<Product | null>(null)
+  const [stockFor, setStockFor] = useState<Product | null>(null)
+
+  const activeCategories = useMemo(() => categories.filter(c => c.is_active), [categories])
+  const categoryName = (p: Product) =>
+    categories.find(c => c.id === p.category_id)?.name ?? getCategoryLabel(p.category)
 
   const set = <K extends keyof ProductForm>(key: K, value: ProductForm[K]) => {
     setForm(prev => ({ ...prev, [key]: value }))
@@ -46,7 +61,7 @@ export default function AdminProducts() {
   }
 
   const openNew = () => {
-    setForm(EMPTY_PRODUCT_FORM)
+    setForm({ ...EMPTY_PRODUCT_FORM, category_id: activeCategories[0]?.id ?? '' })
     setErrors({})
     setEditing(null)
     setImageSource('url')
@@ -54,7 +69,7 @@ export default function AdminProducts() {
   }
 
   const openEdit = (p: Product) => {
-    setForm(productToForm(p))
+    setForm(productToForm(p, costs[p.id]))
     setErrors({})
     setEditing(p)
     setImageSource(p.image_url.startsWith('data:') ? 'upload' : 'url')
@@ -78,15 +93,37 @@ export default function AdminProducts() {
       return
     }
 
-    const payload = productPayload(form)
-    const { error: saveError } = editing
-      ? await updateProduct(editing.id, payload)
-      : await createProduct(payload)
+    const legacyKey = extended
+      ? (categories.find(c => c.id === form.category_id)?.legacy_key ?? 'accessory')
+      : undefined
+    const payload = productPayload(form, { legacyKey, extended })
 
-    if (saveError) { toast.error(saveError); return }
-    toast.success(editing ? 'تم تحديث المنتج' : 'تم إضافة المنتج')
+    if (editing) {
+      // المخزون يُعدَّل عبر درج الحركات فقط — القاعدة ترفض تعديله مباشرة
+      const { stock_quantity: _stock, ...updates } = payload
+      const { error: saveError } = await updateProduct(editing.id, updates)
+      if (saveError) { toast.error(saveError); return }
+      if (extended) await saveCost(editing.id, costPayload(form))
+      toast.success('تم تحديث المنتج')
+    } else {
+      const initialStock = payload.stock_quantity
+      const { error: saveError, id } = await createProduct({ ...payload, stock_quantity: 0 })
+      if (saveError) { toast.error(saveError); return }
+      if (id && extended) {
+        if (initialStock > 0) {
+          const { error: stockError } = await adjustStock({
+            productId: id, quantityChange: initialStock, movementType: 'initial', note: 'رصيد افتتاحي عند إضافة المنتج',
+          })
+          if (stockError) toast.error(`أُضيف المنتج لكن تعذّر تسجيل الرصيد الافتتاحي: ${stockError}`)
+        }
+        await saveCost(id, costPayload(form))
+      }
+      toast.success('تم إضافة المنتج')
+    }
+
     setDrawerOpen(false)
     refetch()
+    refetchCosts()
   }
 
   const confirmDelete = async () => {
@@ -98,10 +135,10 @@ export default function AdminProducts() {
     refetch()
   }
 
-  const rows = useMemo(
-    () => products.filter(p => categoryFilter === 'all' || p.category === categoryFilter),
-    [products, categoryFilter],
-  )
+  const rows = useMemo(() => products.filter(p => {
+    if (categoryFilter === 'all') return true
+    return extended ? p.category_id === categoryFilter : p.category === categoryFilter
+  }), [products, categoryFilter, extended])
 
   const columns = useMemo<Column<Product>[]>(() => [
     {
@@ -110,12 +147,7 @@ export default function AdminProducts() {
       cell: p => (
         <div className="flex items-center gap-3 min-w-0">
           {p.image_url ? (
-            <img
-              src={p.image_url}
-              alt=""
-              loading="lazy"
-              className="w-10 h-10 rounded-lg object-cover border border-line flex-shrink-0"
-            />
+            <img src={p.image_url} alt="" loading="lazy" className="w-10 h-10 rounded-lg object-cover border border-line flex-shrink-0" />
           ) : (
             <span className="w-10 h-10 rounded-lg bg-neutral-100 border border-line flex items-center justify-center flex-shrink-0">
               <ImageOff className="w-4 h-4 text-neutral-400" aria-hidden />
@@ -124,7 +156,10 @@ export default function AdminProducts() {
           <div className="min-w-0">
             <p className="font-medium text-fg truncate">{p.name}</p>
             <p className="text-xs text-neutral-500 nums">
-              {p.power_watts ? formatUnit(p.power_watts, 'W', 0) : p.capacity_kwh ? formatUnit(p.capacity_kwh, 'kWh') : '—'}
+              {p.sku
+                ? <span className="font-mono" dir="ltr">{p.sku}</span>
+                : p.power_watts ? formatUnit(p.power_watts, 'W', 0)
+                : p.capacity_kwh ? formatUnit(p.capacity_kwh, 'kWh') : '—'}
             </p>
           </div>
         </div>
@@ -135,8 +170,8 @@ export default function AdminProducts() {
       key: 'category',
       header: 'الفئة',
       align: 'center',
-      cell: p => <Badge>{getCategoryLabel(p.category)}</Badge>,
-      sortValue: p => getCategoryLabel(p.category),
+      cell: p => <Badge>{categoryName(p)}</Badge>,
+      sortValue: p => categoryName(p),
       hideOnMobile: true,
     },
     {
@@ -150,31 +185,39 @@ export default function AdminProducts() {
       key: 'stock',
       header: 'المخزون',
       align: 'center',
-      cell: p =>
-        p.stock_quantity === 0 ? (
-          <Badge tone="danger">نفد</Badge>
-        ) : p.stock_quantity <= LOW_STOCK_THRESHOLD ? (
-          <Badge tone="warning">{formatNumber(p.stock_quantity, 0)} قطعة</Badge>
-        ) : (
-          <span className="nums">{formatNumber(p.stock_quantity, 0)}</span>
-        ),
+      cell: p => {
+        const min = p.min_stock ?? 0
+        return (
+          <button
+            type="button"
+            onClick={() => setStockFor(p)}
+            className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 hover:bg-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+            aria-label={`حركة مخزون لـ ${p.name}`}
+          >
+            {p.stock_quantity === 0
+              ? <Badge tone="danger">نفد</Badge>
+              : p.stock_quantity <= min
+                ? <Badge tone="warning">{formatNumber(p.stock_quantity, 0)}</Badge>
+                : <span className="nums">{formatNumber(p.stock_quantity, 0)}</span>}
+            <Boxes className="w-3.5 h-3.5 text-neutral-400" aria-hidden />
+          </button>
+        )
+      },
       sortValue: p => p.stock_quantity,
     },
     {
-      key: 'featured',
-      header: 'مميّز',
+      key: 'status',
+      header: 'الحالة',
       align: 'center',
-      cell: p =>
-        p.is_featured ? (
-          <>
-            <Star className="w-4 h-4 inline text-accent-500 fill-current" aria-hidden />
-            <span className="sr-only">منتج مميّز</span>
-          </>
-        ) : (
-          <span className="text-neutral-400" aria-label="غير مميّز">—</span>
-        ),
-      sortValue: p => (p.is_featured ? 1 : 0),
       hideOnMobile: true,
+      cell: p => {
+        const status = p.status ?? 'active'
+        if (status === 'active') return p.is_featured
+          ? <><Star className="w-4 h-4 inline text-accent-500 fill-current" aria-hidden /><span className="sr-only">منتج مميّز</span></>
+          : <Badge tone="success">معروض</Badge>
+        return <Badge>{PRODUCT_STATUS_OPTIONS.find(o => o.value === status)?.label ?? status}</Badge>
+      },
+      sortValue: p => p.status ?? 'active',
     },
     {
       key: 'actions',
@@ -183,18 +226,12 @@ export default function AdminProducts() {
       cell: p => (
         <div className="inline-flex items-center gap-1">
           <Button variant="ghost" size="sm" onClick={() => openEdit(p)}>تعديل</Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="text-danger-600 hover:bg-danger-50"
-            onClick={() => setToDelete(p)}
-          >
-            حذف
-          </Button>
+          <Button variant="ghost" size="sm" className="text-danger-600 hover:bg-danger-50" onClick={() => setToDelete(p)}>حذف</Button>
         </div>
       ),
     },
-  ], [])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  ], [categories, costs])
 
   return (
     <div>
@@ -212,8 +249,8 @@ export default function AdminProducts() {
         loading={isLoading}
         error={error}
         onRetry={refetch}
-        searchText={p => `${p.name} ${p.description}`}
-        searchPlaceholder="بحث باسم المنتج..."
+        searchText={p => `${p.name} ${p.description} ${p.sku ?? ''} ${p.model ?? ''}`}
+        searchPlaceholder="بحث بالاسم أو الرمز..."
         pageSize={15}
         empty={{
           title: categoryFilter === 'all' ? 'لا توجد منتجات' : 'لا منتجات في هذه الفئة',
@@ -223,13 +260,11 @@ export default function AdminProducts() {
         }}
         toolbar={
           <div className="w-44">
-            <Select
-              aria-label="فئة المنتج"
-              value={categoryFilter}
-              onChange={e => setCategoryFilter(e.target.value as ProductCategory | 'all')}
-            >
+            <Select aria-label="فئة المنتج" value={categoryFilter} onChange={e => setCategoryFilter(e.target.value)}>
               <option value="all">كل الفئات</option>
-              {PRODUCT_CATEGORY_OPTIONS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+              {extended
+                ? activeCategories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)
+                : PRODUCT_CATEGORY_OPTIONS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
             </Select>
           </div>
         }
@@ -255,11 +290,25 @@ export default function AdminProducts() {
             <Input value={form.name} onChange={e => set('name', e.target.value)} />
           </Field>
 
-          <Field label="الفئة" required error={errors.category}>
-            <Select value={form.category} onChange={e => set('category', e.target.value as ProductCategory)}>
-              {PRODUCT_CATEGORY_OPTIONS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
-            </Select>
-          </Field>
+          {extended ? (
+            <Field
+              label="الفئة"
+              required
+              error={errors.category_id}
+              hint={activeCategories.length === 0 ? 'لا توجد فئات — أنشئها من صفحة الكتالوج.' : undefined}
+            >
+              <Select value={form.category_id} onChange={e => set('category_id', e.target.value)}>
+                <option value="">— بلا فئة —</option>
+                {activeCategories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </Select>
+            </Field>
+          ) : (
+            <Field label="الفئة" required error={errors.category}>
+              <Select value={form.category} onChange={e => set('category', e.target.value as ProductCategory)}>
+                {PRODUCT_CATEGORY_OPTIONS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+              </Select>
+            </Field>
+          )}
 
           <Field label="السعر (ل.س)" required error={errors.price}>
             <Input type="number" min={0} inputMode="numeric" value={form.price} onChange={e => set('price', e.target.value)} />
@@ -269,9 +318,62 @@ export default function AdminProducts() {
             <Textarea value={form.description} onChange={e => set('description', e.target.value)} />
           </Field>
 
-          <Field label="المخزون" required error={errors.stock_quantity} hint={`تنبيه المخزون المنخفض عند ${formatNumber(LOW_STOCK_THRESHOLD, 0)} قطع أو أقل.`}>
-            <Input type="number" min={0} inputMode="numeric" value={form.stock_quantity} onChange={e => set('stock_quantity', e.target.value)} />
-          </Field>
+          {extended && (
+            <>
+              <Field label="العلامة التجارية" error={errors.brand_id}>
+                <Select value={form.brand_id} onChange={e => set('brand_id', e.target.value)}>
+                  <option value="">— بلا علامة —</option>
+                  {brands.filter(b => b.is_active).map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+                </Select>
+              </Field>
+
+              <Field label="الموديل" error={errors.model}>
+                <Input value={form.model} onChange={e => set('model', e.target.value)} />
+              </Field>
+
+              <Field label="رمز المنتج (SKU)" error={errors.sku} hint="فريد داخل الشركة — يُترك فارغاً إن لم تستخدمه.">
+                <Input dir="ltr" className="font-mono" value={form.sku} onChange={e => set('sku', e.target.value)} />
+              </Field>
+
+              <Field label="الباركود" error={errors.barcode}>
+                <Input dir="ltr" className="font-mono" value={form.barcode} onChange={e => set('barcode', e.target.value)} />
+              </Field>
+
+              <Field label="حالة المنتج" error={errors.status} hint="المخفي لا يظهر في المتجر.">
+                <Select value={form.status} onChange={e => set('status', e.target.value as ProductStatus)}>
+                  {PRODUCT_STATUS_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </Select>
+              </Field>
+
+              <Field label="الضمان (أشهر)" error={errors.warranty_months}>
+                <Input type="number" min={0} inputMode="numeric" value={form.warranty_months} onChange={e => set('warranty_months', e.target.value)} />
+              </Field>
+            </>
+          )}
+
+          {/* المخزون */}
+          {editing ? (
+            <div className="sm:col-span-2 rounded-xl border border-line bg-bg p-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-xs text-fg-muted">المخزون الحالي</p>
+                <p className="text-xl font-extrabold text-fg nums">{formatNumber(editing.stock_quantity, 0)}</p>
+                <p className="text-xs text-fg-muted mt-1">يُعدَّل عبر حركة مخزون مسجّلة، لا من هذا النموذج.</p>
+              </div>
+              <Button variant="secondary" onClick={() => { setDrawerOpen(false); setStockFor(editing) }}>
+                حركة مخزون
+              </Button>
+            </div>
+          ) : (
+            <Field label="الرصيد الافتتاحي" required error={errors.stock_quantity} hint="يُسجَّل كحركة «رصيد افتتاحي» في سجل المخزون.">
+              <Input type="number" min={0} inputMode="numeric" value={form.stock_quantity} onChange={e => set('stock_quantity', e.target.value)} />
+            </Field>
+          )}
+
+          {extended && (
+            <Field label="حد التنبيه (الحد الأدنى)" error={errors.min_stock} hint="يظهر تنبيه نقص عند بلوغ هذا الرصيد.">
+              <Input type="number" min={0} inputMode="numeric" value={form.min_stock} onChange={e => set('min_stock', e.target.value)} />
+            </Field>
+          )}
 
           <Field label="القدرة (W)" error={errors.power_watts} hint="للألواح والإنفرترات.">
             <Input type="number" min={0} inputMode="numeric" value={form.power_watts} onChange={e => set('power_watts', e.target.value)} />
@@ -284,6 +386,73 @@ export default function AdminProducts() {
           <Field label="الجهد (V)" error={errors.voltage}>
             <Input type="number" min={0} inputMode="numeric" value={form.voltage} onChange={e => set('voltage', e.target.value)} />
           </Field>
+
+          {extended && (
+            <>
+              <Field label="رابط ملف المواصفات" error={errors.datasheet_url} className="sm:col-span-2">
+                <Input type="url" dir="ltr" placeholder="https://..." value={form.datasheet_url} onChange={e => set('datasheet_url', e.target.value)} />
+              </Field>
+
+              {/* مواصفات إضافية */}
+              <div className="sm:col-span-2">
+                <p className="block text-sm font-medium text-neutral-700 mb-1.5">مواصفات إضافية</p>
+                <p className="text-xs text-neutral-600 mb-2">تظهر في جدول المواصفات بصفحة المنتج.</p>
+                <ul className="space-y-2">
+                  {form.specs.map((row, i) => (
+                    <li key={i} className="flex gap-2">
+                      <Input
+                        aria-label={`اسم الخاصية ${i + 1}`}
+                        placeholder="الخاصية (مثل: عدد الخلايا)"
+                        value={row.key}
+                        onChange={e => set('specs', form.specs.map((r, j) => (j === i ? { ...r, key: e.target.value } : r)))}
+                      />
+                      <Input
+                        aria-label={`قيمة الخاصية ${i + 1}`}
+                        placeholder="القيمة"
+                        value={row.value}
+                        onChange={e => set('specs', form.specs.map((r, j) => (j === i ? { ...r, value: e.target.value } : r)))}
+                      />
+                      <button
+                        type="button"
+                        className="icon-btn text-danger-600"
+                        aria-label={`حذف الخاصية ${i + 1}`}
+                        onClick={() => set('specs', form.specs.filter((_, j) => j !== i))}
+                      >
+                        <Trash2 className="w-4 h-4" aria-hidden />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {errors.specs && <p role="alert" className="mt-1.5 text-sm text-danger-600">{errors.specs}</p>}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="mt-2"
+                  icon={<Plus className="w-4 h-4" aria-hidden />}
+                  onClick={() => set('specs', [...form.specs, { key: '', value: '' }])}
+                >
+                  إضافة خاصية
+                </Button>
+              </div>
+
+              {/* بيانات الشراء — لا تظهر للزوار */}
+              <div className="sm:col-span-2 rounded-xl border border-line bg-bg p-4">
+                <p className="text-sm font-bold text-fg mb-1">بيانات الشراء</p>
+                <p className="text-xs text-fg-muted mb-4">داخلية تماماً: محفوظة في جدول منفصل لا يقرؤه إلا مدير الشركة.</p>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="سعر الشراء (ل.س)" error={errors.purchase_price}>
+                    <Input type="number" min={0} inputMode="numeric" value={form.purchase_price} onChange={e => set('purchase_price', e.target.value)} />
+                  </Field>
+                  <Field label="المورّد" error={errors.supplier_id}>
+                    <Select value={form.supplier_id} onChange={e => set('supplier_id', e.target.value)}>
+                      <option value="">— بلا مورّد —</option>
+                      {suppliers.filter(s => s.is_active).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                    </Select>
+                  </Field>
+                </div>
+              </div>
+            </>
+          )}
 
           {/* الصورة */}
           <div className="sm:col-span-2">
@@ -347,6 +516,13 @@ export default function AdminProducts() {
           </div>
         </div>
       </Drawer>
+
+      <StockDrawer
+        product={stockFor}
+        open={stockFor !== null}
+        onClose={() => setStockFor(null)}
+        onDone={() => { refetch(); refetchCategories() }}
+      />
 
       <ConfirmDialog
         open={!!toDelete}

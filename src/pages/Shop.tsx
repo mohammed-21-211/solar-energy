@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import { PackageSearch, RotateCcw, Search, SlidersHorizontal } from 'lucide-react'
 import { useProducts, getCategoryLabel, isFilterActive, DEFAULT_FILTER } from '../hooks/useProducts'
+import { useCategories } from '../hooks/useCatalog'
 import ProductCard, { ProductGridSkeleton } from '../components/ProductCard'
 import { SitePageHeader } from '../components/site/SectionHeading'
 import { Input, Select } from '../components/ui/Field'
@@ -116,6 +117,16 @@ interface FiltersProps {
 
 function Filters({ filter, updateFilter, onReset, filtered }: FiltersProps) {
   const uid = useId()
+  const { categories } = useCategories()
+
+  // فئات الكتالوج إن وُجدت، وإلا الفئات الأربع الأساسية
+  const dynamic = categories.filter(c => c.is_active)
+  const options: Array<{ id: string; label: string; dynamic: boolean }> = [
+    { id: 'all', label: getCategoryLabel('all'), dynamic: false },
+    ...(dynamic.length > 0
+      ? dynamic.map(c => ({ id: c.id, label: c.name, dynamic: true }))
+      : CATEGORIES.filter(c => c !== 'all').map(c => ({ id: c, label: getCategoryLabel(c), dynamic: false }))),
+  ]
   // البحث والسعر: حالة محلية مع تأخير قصير لتقليل الطلبات أثناء الكتابة
   const [search, setSearch] = useState(filter.searchQuery)
   const [minPrice, setMinPrice] = useState(filter.minPrice ? String(filter.minPrice) : '')
@@ -156,20 +167,30 @@ function Filters({ filter, updateFilter, onReset, filtered }: FiltersProps) {
           )}
         </div>
         <div className="space-y-1">
-          {CATEGORIES.map(cat => {
-            const active = filter.category === cat
+          {options.map(option => {
+            const active = option.id === 'all'
+              ? (filter.categoryId ?? 'all') === 'all' && filter.category === 'all'
+              : option.dynamic
+                ? filter.categoryId === option.id
+                : filter.category === option.id
             return (
               <button
-                key={cat}
+                key={option.id}
                 type="button"
                 aria-pressed={active}
-                onClick={() => updateFilter({ category: cat })}
+                onClick={() => updateFilter(
+                  option.id === 'all'
+                    ? { category: 'all', categoryId: 'all' }
+                    : option.dynamic
+                      ? { categoryId: option.id, category: 'all' }
+                      : { category: option.id as ProductCategory, categoryId: 'all' },
+                )}
                 className={cn(
                   'w-full text-start flex items-center min-h-[40px] px-3 rounded-lg text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500',
                   active ? 'bg-primary-50 text-primary-700 font-bold' : 'text-fg hover:bg-neutral-100',
                 )}
               >
-                {getCategoryLabel(cat)}
+                {option.label}
               </button>
             )
           })}
