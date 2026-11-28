@@ -180,12 +180,13 @@ solar_energy_syria.saved_calculations
 | Table | `company_settings` (+ Trigger `company_settings_updated_at` + سياستا RLS) | 000003 ✅ مطبّق 2026-11-28 |
 | Function | `can_manage_branding(text)` | 000004 ✅ مطبّق 2026-11-28 |
 | Storage bucket | `shams-pro-branding` + 4 سياسات `shams_pro_branding_*` على `storage.objects` (مقيّدة بـ bucket المشروع) | 000004 ✅ مطبّق 2026-11-28 |
-| Table | `product_categories`, `product_brands`, `suppliers`, `product_costs`, `inventory_movements` | 000005 ⏳ مختبر محلياً — بانتظار التطبيق |
-| Columns | أعمدة جديدة على `products`: sku, barcode, category_id, brand_id, model, specs, min_stock, status, warranty_months, datasheet_url, updated_at | 000005 ⏳ |
-| View | `low_stock_products` (security_invoker) | 000005 ⏳ |
-| Function | `adjust_stock(...)`, `set_stock(...)` (SECURITY DEFINER)، `sync_product_legacy_category()`, `block_direct_stock_change()` | 000005 ⏳ |
-| Trigger | `products_updated_at`, `products_sync_legacy_category`, `products_block_direct_stock_change` | 000005 ⏳ |
-| Policies | 7 سياسات: قراءة عامة + كتابة للمدير على الفئات والعلامات، ومدير فقط على الموردين والتكاليف، وقراءة المدير لسجل الحركات (بلا أي سياسة كتابة) | 000005 ⏳ |
+| Table | `product_categories`, `product_brands`, `suppliers`, `product_costs`, `inventory_movements` | 000005 ✅ مطبّق 2026-11-29 |
+| Columns | أعمدة جديدة على `products`: sku, barcode, category_id, brand_id, model, specs, min_stock, status, warranty_months, datasheet_url, updated_at | 000005 ✅ مطبّق 2026-11-29 |
+| View | `low_stock_products` (security_invoker) | 000005 ✅ مطبّق 2026-11-29 |
+| Function | `adjust_stock(...)`, `set_stock(...)` (SECURITY DEFINER)، `sync_product_legacy_category()`, `block_direct_stock_change()` | 000005 ✅ مطبّق 2026-11-29 |
+| Trigger | `products_updated_at`, `products_sync_legacy_category`, `products_block_direct_stock_change` | 000005 ✅ مطبّق 2026-11-29 |
+| Policies | 7 سياسات: قراءة عامة + كتابة للمدير على الفئات والعلامات، ومدير فقط على الموردين والتكاليف، وقراءة المدير لسجل الحركات (بلا أي سياسة كتابة) | 000005 ✅ مطبّق 2026-11-29 |
+| Grants | `inventory_movements`: سحب كل الصلاحيات عن `authenticated`/`anon` وإبقاء `SELECT` فقط (الكتابة عبر `adjust_stock`/`set_stock` حصراً) | 000006 ✅ مطبّق 2026-11-29 |
 
 ### الاعتماد على كائنات مشتركة (قراءة فقط)
 `public.organizations(id)`, `public.profiles(id, email, full_name, phone, created_at)`, `public.organization_members(organization_id, user_id, role)`, `auth.uid()`.

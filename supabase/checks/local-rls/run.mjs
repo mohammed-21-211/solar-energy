@@ -361,6 +361,27 @@ await asRole('authenticated', ADMIN, async () => {
   ok('يختفي من التنبيهات بعد التوريد', after.rows[0].c === 0)
 })
 
+// — الترحيل 6: سحب صلاحيات الكتابة عن سجل الحركات —
+const beforeM6 = await fingerprint()
+await allowed('الترحيل 6 (سحب صلاحيات الحركات) يُطبَّق بلا أخطاء',
+  () => db.exec(file('supabase/migrations/20260711000006_inventory_movements_revoke_writes.sql')))
+await allowed('إعادة تطبيق الترحيل 6 (idempotent)',
+  () => db.exec(file('supabase/migrations/20260711000006_inventory_movements_revoke_writes.sql')))
+ok('الترحيل 6 لا يغيّر شيئاً خارج schema المشروع', (await fingerprint()) === beforeM6)
+for (const [label, q] of [
+  ['UPDATE على سجل الحركات مرفوض بالصلاحية', `UPDATE solar_energy_syria.inventory_movements SET quantity_change = 1`],
+  ['DELETE على سجل الحركات مرفوض بالصلاحية', `DELETE FROM solar_energy_syria.inventory_movements`],
+  ['TRUNCATE على سجل الحركات مرفوض بالصلاحية', `TRUNCATE solar_energy_syria.inventory_movements`],
+]) await denied(label, () => asRole('authenticated', ADMIN, () => db.query(q)))
+await asRole('authenticated', ADMIN, async () => {
+  const r = await db.query(`SELECT count(*)::int c FROM solar_energy_syria.inventory_movements WHERE product_id=$1`, [PRODUCT])
+  ok('المدير ما زال يقرأ سجل الحركات بعد الترحيل 6', r.rows[0].c > 0)
+  await db.query(`SELECT solar_energy_syria.adjust_stock($1, 1, 'purchase')`, [PRODUCT])
+  ok('adjust_stock ما زالت تكتب الحركة بعد سحب الصلاحيات', true)
+})
+await allowed('سكربت تراجع الترحيل 6 يعمل',
+  () => db.exec(file('supabase/rollback/20260711_inventory_movements_revoke_writes_down.sql')))
+
 // — تراجع الترحيل 5 —
 await allowed('سكربت تراجع الترحيل 5 يعمل',
   () => db.exec(file('supabase/rollback/20260711_catalog_inventory_down.sql')))
