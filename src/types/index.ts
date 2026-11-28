@@ -68,6 +68,11 @@ export interface CartItem {
 }
 
 // --- حاسبة الطاقة الشمسية ---
+// المحرك وأنواعه الكاملة في src/lib/solar. الأنواع التالية هي الشكل المشترك
+// الذي تعرضه الواجهة وتُخزّنه القاعدة، ويبقى متوافقاً مع الحسابات المحفوظة
+// قبل المرحلة 2 (كانت لا تحتوي إلا هذه الحقول).
+
+/** @deprecated استخدم LoadInput من src/lib/solar — باقٍ لتوافق البيانات القديمة */
 export interface ApplianceInput {
   id: string
   name: string
@@ -76,18 +81,20 @@ export interface ApplianceInput {
   quantity: number
 }
 
+/** @deprecated استخدم SolarSystemInput من src/lib/solar */
 export interface SolarCalculationInput {
   appliances: ApplianceInput[]
-  sunHoursPerDay: number   // ساعات الشمس اليومية في المنطقة
-  batteryDays: number      // عدد أيام الاستقلالية المطلوبة
+  sunHoursPerDay: number
+  batteryDays: number
 }
 
+/** الحقول الخمسة التي تعرضها كل الحسابات المحفوظة (قديمة وجديدة) */
 export interface SolarCalculationResult {
   totalDailyWh: number          // إجمالي الاستهلاك اليومي بالواط/ساعة
   recommendedPanelWatts: number // إجمالي قدرة الألواح المطلوبة (واط)
-  panelCount: number            // عدد الألواح المقترح (بناءً على لوح 400W)
-  batteryCapacityKwh: number    // سعة البطاريات المطلوبة (كيلواط/ساعة)
-  inverterKva: number           // حجم الإنفرتر المناسب (كيلو فولت أمبير)
+  panelCount: number            // عدد الألواح
+  batteryCapacityKwh: number    // سعة البطاريات الاسمية (كيلواط/ساعة)
+  inverterKva: number           // حجم الإنفرتر (كيلو فولت أمبير)
 }
 
 export interface SavedCalculation {
@@ -95,7 +102,9 @@ export interface SavedCalculation {
   organization_id?: string
   user_id: string
   name: string
-  input_data: SolarCalculationInput
+  /** مدخلات الحساب كما حُفظت — تُوحَّد عبر normalizeStoredInput قبل الاستخدام */
+  input_data: unknown
+  /** النتيجة كما حُفظت؛ الصفوف الجديدة تحمل تفاصيل المرحلة 2 أيضاً */
   result_data: SolarCalculationResult
   created_at: string
 }

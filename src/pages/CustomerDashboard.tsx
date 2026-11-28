@@ -8,6 +8,8 @@ import { useSolarCalculator } from '../hooks/useSolarCalculator'
 import { formatCurrency, formatDate, formatNumber, formatUnit } from '../lib/format'
 import { cn } from '../lib/cn'
 import type { Order, SavedCalculation } from '../types'
+import { SYSTEM_TYPES, isDetailedResult } from '../lib/solar'
+import type { SolarSystemResult } from '../lib/solar'
 import { SitePageHeader } from '../components/site/SectionHeading'
 import { Tabs, TabPanel } from '../components/ui/Tabs'
 import { OrderStatusBadge } from '../components/ui/Badge'
@@ -172,20 +174,32 @@ function CalculationsTab({ items, loading, onDelete }: {
       <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {items.map(calc => {
           const r = calc.result_data
+          const detailed = isDetailedResult(r) ? (r as unknown as SolarSystemResult) : null
           return (
             <li key={calc.id} className="bg-surface border border-line rounded-xl p-5">
               <div className="flex items-start justify-between gap-3 mb-4">
                 <div className="min-w-0">
                   <h3 className="font-bold text-fg truncate">{calc.name}</h3>
-                  <p className="text-xs text-fg-muted mt-0.5">{formatDate(calc.created_at)}</p>
+                  <p className="text-xs text-fg-muted mt-0.5">
+                    {formatDate(calc.created_at)}
+                    {detailed && ` · ${SYSTEM_TYPES[detailed.systemType].label}`}
+                  </p>
                 </div>
                 <button type="button" onClick={() => setToDelete(calc)} className="icon-btn -m-1.5 hover:text-danger-600" aria-label={`حذف ${calc.name}`}>
                   <Trash2 className="w-4 h-4" aria-hidden />
                 </button>
               </div>
               <dl className="grid grid-cols-2 gap-2 text-sm">
-                <Stat label="الألواح" value={`${formatNumber(r?.panelCount, 0)} لوح`} />
-                <Stat label="البطاريات" value={formatUnit(r?.batteryCapacityKwh, 'kWh', 1)} />
+                <Stat
+                  label="الألواح"
+                  value={detailed
+                    ? `${formatNumber(r?.panelCount, 0)} × ${formatNumber(detailed.panel.unitWatts, 0)}W`
+                    : `${formatNumber(r?.panelCount, 0)} لوح`}
+                />
+                <Stat
+                  label="البطاريات"
+                  value={detailed && !detailed.battery ? 'بلا بطاريات' : formatUnit(r?.batteryCapacityKwh, 'kWh', 1)}
+                />
                 <Stat label="الإنفرتر" value={formatUnit(r?.inverterKva, 'kVA', 1)} />
                 <Stat label="الاستهلاك" value={formatUnit(r?.totalDailyWh, 'Wh', 0)} />
               </dl>

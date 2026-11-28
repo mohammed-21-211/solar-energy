@@ -4,6 +4,7 @@ import { formatShippingAddress, validateDelivery, EMPTY_DELIVERY } from './check
 import { emailError, newPasswordErrors, validateRegister, MIN_PASSWORD } from './authValidation'
 import { productSpecs, stockState } from './product'
 import { resultMessage } from './calculatorMessage'
+import { calculateSystem } from './solar'
 import { DEFAULT_COMPANY, fullAddress, hasContactInfo } from '../config/company'
 import { DEFAULT_FILTER, isFilterActive } from '../hooks/useProducts'
 
@@ -118,16 +119,27 @@ describe('المنتجات', () => {
 })
 
 describe('رسالة نتيجة الحاسبة', () => {
+  const input = {
+    systemType: 'off_grid' as const,
+    loads: [{ id: '1', name: 'ثلاجة', watts: 150, hoursPerDay: 8, quantity: 1 }],
+    sunHoursPerDay: 4.3,
+    panelWatts: 550,
+    battery: { chemistry: 'lithium' as const, autonomyDays: 1 },
+  }
+
   it('تتضمن الأرقام الأساسية والأجهزة', () => {
-    const msg = resultMessage(
-      'شركة',
-      [{ id: '1', name: 'ثلاجة', watts: 150, hoursPerDay: 8, quantity: 1 }],
-      { totalDailyWh: 1200, recommendedPanelWatts: 250, panelCount: 1, batteryCapacityKwh: 1.5, inverterKva: 0.2 },
-      6, 1,
-    )
+    const msg = resultMessage('شركة', input, calculateSystem(input))
     expect(msg).toContain('شركة')
     expect(msg).toContain('ثلاجة')
     expect(msg).toContain('kWh')
+    expect(msg).toContain('kVA')
     expect(msg).toContain('أرغب بعرض سعر')
+  })
+
+  it('لا تذكر البطاريات في المنظومة المربوطة بالشبكة', () => {
+    const onGrid = { ...input, systemType: 'on_grid' as const }
+    const msg = resultMessage('شركة', onGrid, calculateSystem(onGrid))
+    expect(msg).not.toContain('البطاريات')
+    expect(msg).toContain('قدرة الألواح')
   })
 })
