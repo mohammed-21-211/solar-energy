@@ -42,6 +42,9 @@ export const EXPENSE_CATEGORIES: Record<ExpenseCategory, string> = {
   maintenance: 'صيانة',
   supplies: 'مستلزمات',
   taxes: 'ضرائب ورسوم',
+  materials: 'مواد وتجهيزات',
+  labor: 'عمالة وأجور ميدانية',
+  subcontract: 'مقاولو الباطن',
   other: 'أخرى',
 }
 export const EXPENSE_CATEGORY_LIST = Object.keys(EXPENSE_CATEGORIES) as ExpenseCategory[]
@@ -181,13 +184,15 @@ export interface ExpenseForm {
   payment_method: PaymentMethod
   supplier_id: string
   order_id: string
+  /** مشروع التركيب (اختياري) */
+  project_id: string
   reference: string
 }
 
 export function emptyExpenseForm(today: string): ExpenseForm {
   return {
     category: 'other', description: '', amount: '', currency: 'SYP', expense_date: today,
-    payment_method: 'cash', supplier_id: '', order_id: '', reference: '',
+    payment_method: 'cash', supplier_id: '', order_id: '', project_id: '', reference: '',
   }
 }
 
@@ -195,7 +200,7 @@ export function expenseToForm(e: Expense): ExpenseForm {
   return {
     category: e.category, description: e.description, amount: String(e.amount), currency: e.currency,
     expense_date: e.expense_date, payment_method: e.payment_method, supplier_id: e.supplier_id ?? '',
-    order_id: e.order_id ?? '', reference: e.reference,
+    order_id: e.order_id ?? '', project_id: e.project_id ?? '', reference: e.reference,
   }
 }
 
@@ -220,6 +225,8 @@ export function expensePayload(form: ExpenseForm) {
     payment_method: form.payment_method,
     supplier_id: form.supplier_id || null,
     order_id: form.order_id || null,
+    // العمود من الترحيل 10: لا يُرسل إلا عند الربط بمشروع (فيعمل تسجيل المصروف قبل تطبيق الترحيل)
+    ...(form.project_id ? { project_id: form.project_id } : {}),
     reference: form.reference.trim(),
   }
 }

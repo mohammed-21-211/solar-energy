@@ -282,6 +282,12 @@ solar_energy_syria.saved_calculations
 | Trigger | `orders_assign_number`, `orders_freeze_number`, `payments_immutable`, `expenses_before_write`, `expenses_updated_at` | 000009 ✅ مطبّق 2026-11-29 |
 | Policies | `orders`/`order_items`: قراءة العميل لطلباته (القائمة) + قراءة المدير (استُبدلت `*_admin_all` وحُذفت `*_insert_own`)؛ `order_item_costs` و`payments`: قراءة المدير فقط؛ `expenses`: المدير كاملة؛ `order_counters`: بلا سياسة | 000009 ✅ مطبّق 2026-11-29 |
 | Grants | **سحب `INSERT/UPDATE/DELETE/TRUNCATE` عن `orders`/`order_items`** من `authenticated`/`anon` (القراءة فقط) ⇒ الكتابة عبر الدوال حصراً؛ `payments`/`order_item_costs`: `SELECT` فقط؛ `expenses`: `ALL` (محكومة بالسياسة)؛ `EXECUTE` على الدوال العامة للمصادَقين فقط (بلا `anon`)، ودوال الـ Trigger والمساعدة بلا `EXECUTE` لأحد | 000009 ✅ مطبّق 2026-11-29 |
+| Table | `team_members`, `project_counters`, `projects`, `project_stages`, `project_members`, `project_tasks` | 000010 ✅ مطبّق 2026-11-29 |
+| Columns | عمود `project_id` على `expenses` (مفتاح مركّب إلى `projects`) + فئات جديدة في قيد `expenses_category_valid`: materials, labor, subcontract | 000010 ✅ مطبّق 2026-11-29 |
+| Function | `create_project(uuid, jsonb)`, `set_project_status(uuid, text, text)`, `move_project_stage(uuid, integer)` (SECURITY DEFINER)، و`projects_assign_number()` (SECURITY DEFINER، Trigger)، `project_children_guard()` (SECURITY DEFINER، Trigger)، `projects_before_update()`, `project_stages_before_write()`, `project_tasks_before_write()`, `project_members_after_delete()` | 000010 ✅ مطبّق 2026-11-29 |
+| Trigger | `team_members_updated_at`, `projects_assign_number`, `projects_before_update`, `projects_updated_at`, `project_stages_before_write`, `project_stages_updated_at`, `project_tasks_before_write`, `project_tasks_updated_at`, `project_members_after_delete`, و`project_{stages,tasks,members}_closed_guard` | 000010 ✅ مطبّق 2026-11-29 |
+| Policies | كلها لمدير المؤسسة فقط: `team_members`/`project_stages`/`project_members`/`project_tasks` كاملة؛ `projects`: قراءة + تعديل + حذف (للتخطيط/الملغى فقط) وبلا سياسة INSERT؛ `project_counters` بلا سياسة | 000010 ✅ مطبّق 2026-11-29 |
+| Grants | `projects`: `SELECT, DELETE` + `UPDATE` بأعمدة محددة (بلا status/project_number/order_id/organization_id)؛ الباقي `ALL` للمصادَقين (محكومة بالسياسات)؛ `project_counters` للـ service_role فقط؛ `EXECUTE` على الدوال الثلاث للمصادَقين فقط، ودوال الـ Trigger بلا `EXECUTE` لأحد | 000010 ✅ مطبّق 2026-11-29 |
 
 ### الاعتماد على كائنات مشتركة (قراءة فقط)
 `public.organizations(id)`, `public.profiles(id, email, full_name, phone, created_at)`, `public.organization_members(organization_id, user_id, role)`, `auth.uid()`.
@@ -395,3 +401,11 @@ select version, name from supabase_migrations.schema_migrations order by version
 - **تحقّق حيّ بعد التطبيق (قراءة فقط):** `authenticated` و`anon` بلا `INSERT/UPDATE` على `orders`/`order_items`؛ بلا `UPDATE/DELETE` على `payments`؛
   `order_counters` غير مقروء؛ `anon` بلا `SELECT` على `payments` و`expenses`؛ `place_order` للمصادَقين فقط؛ `apply_order_stock` بلا `EXECUTE` لأحد.
 - **التراجع:** `supabase/rollback/20260711_sales_payments_expenses_down.sql` (يعيد ثغرة S1).
+
+### 2026-11-29: تطبيق الترحيل 10 (مشاريع التركيب) بموافقة صاحب المشروع
+- **الطريقة:** `supabase db query --linked -f <ملف>`؛ لم يُستخدم `db push` ولم يُمسّ `supabase_migrations`.
+- **إثبات العزل:** بصمة `isolation_fingerprint.sql` قبل التطبيق وبعده **متطابقة** (columns / funcs / policies / schemas / triggers).
+- **الأثر:** 6 جداول و3 دوال عامة، وعمود `project_id` وفئات جديدة على `expenses`؛ صفر صفوف تأثرت (لا مصاريف سابقة).
+- **تحقّق حيّ بعد التطبيق (قراءة فقط):** RLS مفعّل على الجداول الستة؛ `authenticated` على `projects` بـ `SELECT, DELETE` فقط (بلا INSERT) وبلا UPDATE على عمود `status`؛ `anon` بلا `SELECT`؛
+  `project_counters` غير مقروء؛ `create_project` للمصادَقين فقط (بلا `anon`).
+- **التراجع:** `supabase/rollback/20260711_projects_down.sql`.

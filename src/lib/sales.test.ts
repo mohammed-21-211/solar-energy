@@ -113,6 +113,14 @@ describe('المصاريف', () => {
   })
 })
 
+describe('مصروف مرتبط بمشروع', () => {
+  it('project_id يُرسل عند الربط فقط (فلا يكسر التسجيل قبل تطبيق الترحيل 10)', () => {
+    const base = { ...emptyExpenseForm('2026-11-29'), description: 'مواد', amount: '100' }
+    expect('project_id' in expensePayload(base)).toBe(false)
+    expect(expensePayload({ ...base, project_id: 'pr1' })).toMatchObject({ project_id: 'pr1' })
+  })
+})
+
 describe('الملخص المالي: لكل عملة على حدة', () => {
   const payments = [
     { amount: 1_000_000, currency: 'SYP' as const, voided_at: null, paid_on: '2026-11-10' },

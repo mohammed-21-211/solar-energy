@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { formatCurrency } from '../../lib/format'
 import { todayISO } from '../../lib/quotes'
-import type { Customer, Expense, Lead, Order, OrderFinancial, Payment, Product, Supplier } from '../../types'
+import type { Customer, Expense, Lead, Order, OrderFinancial, Payment, Product, Project, Supplier } from '../../types'
 
 // ======================================================
 // صفحات المبيعات والمالية معزولة عن Supabase: البيانات والإجراءات عبر mock للـ hooks.
@@ -55,6 +55,8 @@ const state = {
   leads: [] as Lead[],
   products: [] as Product[],
   suppliers: [] as Supplier[],
+  projects: [] as Project[],
+  orderProject: null as { id: string; project_number: string; status: string } | null,
 }
 
 const ok = { error: null as string | null }
@@ -100,6 +102,12 @@ vi.mock('../../hooks/useInventory', () => ({
 vi.mock('../../hooks/useCatalog', () => ({
   useSuppliers: () => ({ suppliers: state.suppliers, isLoading: false, error: null, missingTable: false, refetch }),
 }))
+vi.mock('../../hooks/useProjects', () => ({
+  useProjects: () => ({ projects: state.projects, isLoading: false, error: null, missingTable: false, refetch }),
+  useTeamMembers: () => ({ members: [], isLoading: false, error: null, missingTable: false, refetch }),
+  useProjectForOrder: () => ({ project: state.orderProject, refetch }),
+  useProjectActions: () => ({ isSubmitting: false, createProject: vi.fn(async () => ({ error: null, id: 'pr-new' })), updateProject: vi.fn() }),
+}))
 vi.mock('react-hot-toast', () => ({ default: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }))
 
 import toast from 'react-hot-toast'
@@ -126,7 +134,7 @@ function renderAt(path: string) {
 beforeEach(() => {
   Object.assign(state, {
     orders: [], detail: null, payments: [], financial: null, missingTable: false, detailError: null,
-    allPayments: [], expenses: [], customers: [], leads: [], products: [], suppliers: [],
+    allPayments: [], expenses: [], customers: [], leads: [], products: [], suppliers: [], projects: [], orderProject: null,
   })
   vi.clearAllMocks()
 })
@@ -187,6 +195,29 @@ describe('صفحة الطلب', () => {
     setup({}, [payment()], { order_id: 'o1', organization_id: 'org', cost_total: 1_200_000, uncosted_items: 1, profit: 900_000 })
     expect(screen.getByLabelText('الربح (داخلي)')).toHaveTextContent(m(900_000))
     expect(screen.getByLabelText('الربح (داخلي)')).toHaveTextContent('بند واحد بلا تكلفة')
+  })
+
+  it('زر «إنشاء مشروع تركيب» يفتح النموذج بعميل الطلب وعنوانه', async () => {
+    state.detail = order()
+    renderAt('/admin/orders/o1')
+    fireEvent.click(screen.getByRole('button', { name: /إنشاء مشروع تركيب/ }))
+    const drawer = await screen.findByRole('dialog', { name: 'مشروع تركيب جديد' })
+    expect(within(drawer).getByLabelText(/اسم المشروع/)).toHaveValue('تركيب منظومة — شركة النور')
+    expect(within(drawer).getByLabelText('عنوان الموقع')).toHaveValue('حلب — الفرقان')
+  })
+
+  it('طلب له مشروع فعّال: رابط المشروع بدل زر الإنشاء', () => {
+    state.detail = order()
+    state.orderProject = { id: 'pr1', project_number: 'P-2026-0001', status: 'planning' }
+    renderAt('/admin/orders/o1')
+    expect(screen.queryByRole('button', { name: /إنشاء مشروع تركيب/ })).toBeNull()
+    expect(screen.getByRole('link', { name: /P-2026-0001/ })).toHaveAttribute('href', '/admin/projects/pr1')
+  })
+
+  it('طلب ملغى: لا إنشاء مشروع', () => {
+    state.detail = order({ status: 'cancelled' })
+    renderAt('/admin/orders/o1')
+    expect(screen.queryByRole('button', { name: /إنشاء مشروع تركيب/ })).toBeNull()
   })
 
   it('المؤكَّد: شحن وإلغاء فقط، مع تسجيل دفعة', () => {
@@ -433,6 +464,30 @@ describe('المصاريف', () => {
     await waitFor(() => expect(actions.saveExpense).toHaveBeenCalledWith(null, expect.objectContaining({
       description: 'وقود', amount: '250000', category: 'fuel', currency: 'SYP',
     })))
+  })
+
+  it('ربط المصروف بمشروع: القائمة تتضمن المشاريع غير الملغاة وتُرسل project_id', async () => {
+    state.projects = [
+      { id: 'pr1', project_number: 'P-2026-0001', name: 'منظومة الفرات', status: 'in_progress' } as Project,
+      { id: 'pr2', project_number: 'P-2026-0002', name: 'مشروع ملغى', status: 'cancelled' } as Project,
+    ]
+    renderAt('/admin/expenses')
+    fireEvent.click(screen.getAllByRole('button', { name: /تسجيل مصروف/ })[0])
+    const drawer = await screen.findByRole('dialog', { name: 'تسجيل مصروف' })
+    const select = within(drawer).getByLabelText('مشروع التركيب')
+    expect(within(select).queryByText(/مشروع ملغى/)).toBeNull()
+    fireEvent.change(within(drawer).getByLabelText(/الوصف/), { target: { value: 'ألواح' } })
+    fireEvent.change(within(drawer).getByLabelText(/^المبلغ/), { target: { value: '1000' } })
+    fireEvent.change(select, { target: { value: 'pr1' } })
+    fireEvent.click(within(drawer).getByRole('button', { name: 'حفظ' }))
+    await waitFor(() => expect(actions.saveExpense).toHaveBeenCalledWith(null, expect.objectContaining({ project_id: 'pr1' })))
+  })
+
+  it('المصروف المرتبط بمشروع يُظهر اسم المشروع في الجدول', () => {
+    state.projects = [{ id: 'pr1', project_number: 'P-2026-0001', name: 'منظومة الفرات', status: 'in_progress' } as Project]
+    state.expenses = [expense({ project_id: 'pr1' })]
+    renderAt('/admin/expenses')
+    expect(screen.getAllByText('مشروع: منظومة الفرات').length).toBeGreaterThan(0)
   })
 
   it('التعديل يحمّل بيانات المصروف ويحفظ بمعرّفه', async () => {

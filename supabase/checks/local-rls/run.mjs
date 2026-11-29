@@ -1363,6 +1363,290 @@ await denied('لا أحد يستدعي apply_order_stock مباشرة', () => rp
   ok('سداد كامل لطلب الدولار بالقرش', (await orderRow(oid)).payment_status === 'paid')
 }
 
+// ---------- 6.11) المرحلة 7: مشاريع التركيب (الترحيل 10) ----------
+const beforeProjects = await fingerprint()
+await allowed('الترحيل 10 (مشاريع التركيب) يُطبَّق بلا أخطاء',
+  () => db.exec(file('supabase/migrations/20260711000010_projects.sql')))
+await allowed('إعادة تطبيق الترحيل 10 (idempotent)',
+  () => db.exec(file('supabase/migrations/20260711000010_projects.sql')))
+ok('الترحيل 10 لا ينشئ شيئاً خارج schema المشروع', (await fingerprint()) === beforeProjects)
+
+const rejected = (label, run) => expectErr(label, run, /violates|duplicate key|constraint/i)
+const mkProject = (uid, org, data) => rpc(uid, `SELECT ${S}.create_project($1,$2::jsonb) AS id`, [org, JSON.stringify(data)])
+const projStatus = (uid, id, st, reason = '') => rpc(uid, `SELECT ${S}.set_project_status($1,$2,$3)`, [id, st, reason])
+const projRow = id => db.query(`SELECT * FROM ${S}.projects WHERE id=$1`, [id]).then(r => r.rows[0])
+const stagesOf = id => db.query(`SELECT id, name, position, status, completed_at FROM ${S}.project_stages WHERE project_id=$1 ORDER BY position`, [id]).then(r => r.rows)
+
+let TM1, TM2, TM_OTHER, PCUST, PORDER, PR1
+await allowed('تجهيز فريق وعميل وأمر بيع للمشاريع', async () => {
+  TM1 = (await rpc(ADMIN, `INSERT INTO ${S}.team_members(organization_id,full_name,phone,specialty) VALUES ($1,'م. سامر','0933111222','engineer') RETURNING id`, [ORG])).rows[0].id
+  TM2 = (await rpc(ADMIN, `INSERT INTO ${S}.team_members(organization_id,full_name,specialty) VALUES ($1,'خالد الكهربائي','electrician') RETURNING id`, [ORG])).rows[0].id
+  TM_OTHER = (await rpc(OTHER_ADMIN, `INSERT INTO ${S}.team_members(organization_id,full_name) VALUES ($1,'فني مؤسسة أخرى') RETURNING id`, [OTHER_ORG])).rows[0].id
+  PCUST = (await db.query(`INSERT INTO ${S}.customers(organization_id,name,phone) VALUES ($1,'مزرعة الفرات','0955000111') RETURNING id`, [ORG])).rows[0].id
+  PORDER = (await createSale(ADMIN, ORG, {
+    customer_id: PCUST, recipient_name: 'مزرعة الفرات', recipient_phone: '0955000111', recipient_address: 'الرقة — ريف',
+    currency: 'USD', exchange_rate: 15000, tax_rate: 0, items: [{ name: 'منظومة 10kW كاملة', quantity: 1, unit_price: 6000 }],
+  })).rows[0].id
+})
+
+// — الإنشاء —
+await allowed('المدير ينشئ مشروعاً من أمر بيع: رقم P-YYYY-NNNN، العميل والعنوان من الأمر، مراحل بترتيبها', async () => {
+  PR1 = (await mkProject(ADMIN, ORG, {
+    name: '  تركيب منظومة مزرعة الفرات ', order_id: PORDER, manager_id: TM1, system_type: 'hybrid', capacity_kw: 10,
+    budget: 4500, currency: 'USD', stages: ['معاينة الموقع', ' ', 'التوريد', 'تركيب الألواح', 'التشغيل والتسليم'],
+  })).rows[0].id
+  const p = await projRow(PR1)
+  const st = await stagesOf(PR1)
+  const year = new Date().getFullYear()
+  const team = (await db.query(`SELECT member_id FROM ${S}.project_members WHERE project_id=$1`, [PR1])).rows
+  if (!new RegExp(`^P-${year}-0001$`).test(p.project_number)) throw new Error(p.project_number)
+  if (p.name !== 'تركيب منظومة مزرعة الفرات' || p.customer_id !== PCUST || p.address !== 'الرقة — ريف' || p.status !== 'planning') throw new Error(JSON.stringify(p))
+  if (st.length !== 4 || st.map(s => s.position).join() !== '1,2,3,4' || st[0].name !== 'معاينة الموقع') throw new Error(JSON.stringify(st))
+  if (team.length !== 1 || team[0].member_id !== TM1) throw new Error('المدير ليس في فريق المشروع')
+})
+await expectErr('مشروع ثانٍ فعّال لنفس أمر البيع مرفوض', () => mkProject(ADMIN, ORG, { name: 'مكرر', order_id: PORDER }), /ORDER_ALREADY_HAS_PROJECT/)
+await expectErr('الاسم إلزامي', () => mkProject(ADMIN, ORG, { name: '   ' }), /NAME_REQUIRED/)
+await expectErr('عضو فريق من مؤسسة أخرى مرفوض كمدير', () => mkProject(ADMIN, ORG, { name: 'س', manager_id: TM_OTHER }), /MEMBER_NOT_FOUND/)
+await expectErr('عميل غير موجود مرفوض', () => mkProject(ADMIN, ORG, { name: 'س', customer_id: '99999999-9999-9999-9999-999999999999' }), /CUSTOMER_NOT_FOUND/)
+await expectErr('عميل مؤسسة أخرى لا يُربط', async () => {
+  const oc = (await db.query(`INSERT INTO ${S}.customers(organization_id,name,phone) VALUES ($1,'عميل آخر','1') RETURNING id`, [OTHER_ORG])).rows[0].id
+  return mkProject(ADMIN, ORG, { name: 'س', customer_id: oc })
+}, /CUSTOMER_NOT_FOUND/)
+await expectErr('عميل (عضو عادي) لا ينشئ مشروعاً', () => mkProject(CUSTOMER, ORG, { name: 'س' }), /NOT_AUTHORIZED/)
+await expectErr('مدير مؤسسة أخرى لا ينشئ مشروعاً في مؤسستنا', () => mkProject(OTHER_ADMIN, ORG, { name: 'س' }), /NOT_AUTHORIZED/)
+await expectErr('زائر لا ينشئ مشروعاً', async () => asRole('anon', null, () => db.query(`SELECT ${S}.create_project($1,'{"name":"س"}'::jsonb)`, [ORG])), /permission denied/i)
+await expectErr('أكثر من 30 مرحلة مرفوض', () => mkProject(ADMIN, ORG, { name: 'س', stages: Array.from({ length: 31 }, (_, i) => `م${i}`) }), /TOO_MANY_STAGES/)
+await expectErr('تاريخ التسليم قبل البدء مرفوض (قيد)', () => mkProject(ADMIN, ORG, { name: 'س', start_date: '2026-12-10', due_date: '2026-12-01' }), /projects_dates_order/)
+await expectErr('ميزانية سالبة مرفوضة (قيد)', () => mkProject(ADMIN, ORG, { name: 'س', budget: -1 }), /projects_budget_valid/)
+await expectErr('عملة غير مدعومة مرفوضة (قيد)', () => mkProject(ADMIN, ORG, { name: 'س', currency: 'EUR' }), /projects_currency_valid/)
+ok('الإنشاءات الفاشلة لم تترك مشاريع ولا ثغرات في الترقيم الظاهر',
+  (await db.query(`SELECT count(*)::int c FROM ${S}.projects`)).rows[0].c === 1)
+
+// — الإدراج المباشر وتعديل الحالة من API مرفوضان —
+await denied('INSERT مباشر في projects مرفوض (الإنشاء عبر create_project فقط)', () => rpc(ADMIN,
+  `INSERT INTO ${S}.projects(organization_id,name) VALUES ($1,'تجاوز')`, [ORG]))
+await denied('تغيير الحالة مباشرة مرفوض (عبر set_project_status فقط)', () => rpc(ADMIN,
+  `UPDATE ${S}.projects SET status='completed' WHERE id=$1`, [PR1]))
+await denied('تغيير رقم المشروع مباشرة مرفوض', () => rpc(ADMIN, `UPDATE ${S}.projects SET project_number='P-X' WHERE id=$1`, [PR1]))
+await denied('ربط/نقل المشروع لأمر بيع آخر مباشرة مرفوض', () => rpc(ADMIN, `UPDATE ${S}.projects SET order_id=NULL WHERE id=$1`, [PR1]))
+await denied('نقل المشروع لمؤسسة أخرى مرفوض', () => rpc(ADMIN, `UPDATE ${S}.projects SET organization_id=$2 WHERE id=$1`, [PR1, OTHER_ORG]))
+await allowed('تعديل بيانات المشروع العادية مباشرة مسموح (الاسم، السعة، الميزانية)', async () => {
+  await rpc(ADMIN, `UPDATE ${S}.projects SET name='تركيب 10kW — الفرات', capacity_kw=12, budget=5000 WHERE id=$1`, [PR1])
+  const p = await projRow(PR1)
+  if (p.name !== 'تركيب 10kW — الفرات' || Number(p.capacity_kw) !== 12 || Number(p.budget) !== 5000) throw new Error(JSON.stringify(p))
+})
+await rejected('تعيين مدير من مؤسسة أخرى للمشروع مرفوض (مفتاح مركّب)', () => rpc(ADMIN, `UPDATE ${S}.projects SET manager_id=$2 WHERE id=$1`, [PR1, TM_OTHER]))
+
+// — العزل بين المؤسسات والخصوصية —
+await asRole('authenticated', OTHER_ADMIN, async () => {
+  const seen = await db.query(`SELECT (SELECT count(*)::int FROM ${S}.projects) p, (SELECT count(*)::int FROM ${S}.project_stages) s,
+    (SELECT count(*)::int FROM ${S}.team_members WHERE organization_id=$1) t`, [ORG])
+  const upd = await db.query(`UPDATE ${S}.projects SET name='اختراق' WHERE id=$1`, [PR1])
+  ok('مدير مؤسسة أخرى لا يرى مشاريعنا ولا مراحلنا ولا فريقنا ولا يعدّلها', seen.rows[0].p === 0 && seen.rows[0].s === 0 && seen.rows[0].t === 0 && upd.affectedRows === 0, JSON.stringify(seen.rows[0]))
+})
+await asRole('authenticated', CUSTOMER, async () => {
+  const r = await db.query(`SELECT (SELECT count(*)::int FROM ${S}.projects) p, (SELECT count(*)::int FROM ${S}.project_tasks) t,
+    (SELECT count(*)::int FROM ${S}.team_members) m`)
+  ok('العميل (عضو عادي) لا يرى أي مشروع ولا مهمة ولا فريق', r.rows[0].p === 0 && r.rows[0].t === 0 && r.rows[0].m === 0)
+})
+await asRole('anon', null, async () => {
+  await denied('الزائر لا يقرأ المشاريع', () => db.query(`SELECT * FROM ${S}.projects`))
+  await denied('الزائر لا يقرأ الفريق', () => db.query(`SELECT * FROM ${S}.team_members`))
+})
+await denied('عدّاد المشاريع غير مكشوف لأي عميل API', () => rpc(ADMIN, `SELECT * FROM ${S}.project_counters`))
+await denied('لا إنشاء عضو فريق باسم مؤسسة أخرى', () => rpc(ADMIN, `INSERT INTO ${S}.team_members(organization_id,full_name) VALUES ($1,'تسلل')`, [OTHER_ORG]))
+
+// — المراحل: الترتيب والتبديل واكتمال التاريخ —
+{
+  const st = await stagesOf(PR1)
+  await rpc(ADMIN, `SELECT ${S}.move_project_stage($1, 1)`, [st[0].id])
+  const after = await stagesOf(PR1)
+  ok('تبديل المرحلة الأولى للأسفل: التوريد أولاً ثم المعاينة، والترتيب 1..4 بلا تكرار',
+    after[0].name === 'التوريد' && after[1].name === 'معاينة الموقع' && after.map(s => s.position).join() === '1,2,3,4', JSON.stringify(after.map(s => s.name)))
+  await rpc(ADMIN, `SELECT ${S}.move_project_stage($1, -1)`, [after[0].id])
+  ok('تبديل المرحلة الأولى للأعلى لا يفعل شيئاً (في الطرف)', (await stagesOf(PR1))[0].name === 'التوريد')
+  await rpc(ADMIN, `SELECT ${S}.move_project_stage($1, -1)`, [after[1].id])
+  ok('إعادة المعاينة للأعلى تعيد الترتيب الأصلي', (await stagesOf(PR1)).map(s => s.name).join('|') === 'معاينة الموقع|التوريد|تركيب الألواح|التشغيل والتسليم')
+  await expectErr('اتجاه التبديل غير صالح', () => rpc(ADMIN, `SELECT ${S}.move_project_stage($1, 2)`, [st[0].id]), /INVALID_DIRECTION/)
+  await expectErr('عميل لا يبدّل مراحل', () => rpc(CUSTOMER, `SELECT ${S}.move_project_stage($1, 1)`, [st[0].id]), /NOT_AUTHORIZED/)
+  await expectErr('مدير مؤسسة أخرى لا يبدّل مراحلنا', () => rpc(OTHER_ADMIN, `SELECT ${S}.move_project_stage($1, 1)`, [st[0].id]), /NOT_AUTHORIZED/)
+
+  await allowed('إضافة مرحلة بلا position: تأخذ التالي تلقائياً', async () => {
+    await rpc(ADMIN, `INSERT INTO ${S}.project_stages(organization_id,project_id,name) VALUES ($1,$2,'الصيانة الأولى')`, [ORG, PR1])
+    const s = await stagesOf(PR1)
+    if (s.length !== 5 || s[4].position !== 5 || s[4].name !== 'الصيانة الأولى') throw new Error(JSON.stringify(s))
+  })
+  await denied('مرحلة لمشروع من مؤسسة أخرى مرفوضة (مفتاح مركّب)', () => rpc(ADMIN,
+    `INSERT INTO ${S}.project_stages(organization_id,project_id,name) VALUES ($1,$2,'تسلل')`, [OTHER_ORG, PR1]))
+  await rpc(ADMIN, `DELETE FROM ${S}.project_stages WHERE name='الصيانة الأولى' AND project_id=$1`, [PR1])
+  await rpc(ADMIN, `UPDATE ${S}.project_stages SET status='done' WHERE id=$1`, [st[0].id])
+  const done = (await stagesOf(PR1))[0]
+  ok('إنجاز المرحلة يضبط completed_at وإعادتها تصفّره', done.completed_at !== null)
+  await rpc(ADMIN, `UPDATE ${S}.project_stages SET status='pending' WHERE id=$1`, [st[0].id])
+  ok('إعادة المرحلة لقيد الانتظار تصفّر completed_at', (await stagesOf(PR1))[0].completed_at === null)
+}
+
+// — الفريق والمهام —
+let TASK1, TASK_NOSTAGE
+{
+  const st = await stagesOf(PR1)
+  await expectErr('إسناد لعضو خارج الفريق: ASSIGNEE_NOT_IN_TEAM', () => rpc(ADMIN,
+    `INSERT INTO ${S}.project_tasks(organization_id,project_id,title,assignee_id) VALUES ($1,$2,'مهمة',$3)`, [ORG, PR1, TM2]), /ASSIGNEE_NOT_IN_TEAM/)
+  await rpc(ADMIN, `INSERT INTO ${S}.project_members(organization_id,project_id,member_id,role_title) VALUES ($1,$2,$3,'كهربائي')`, [ORG, PR1, TM2])
+  await rejected('عضو فريق من مؤسسة أخرى لا يُضاف لمشروعنا', () => rpc(ADMIN,
+    `INSERT INTO ${S}.project_members(organization_id,project_id,member_id) VALUES ($1,$2,$3)`, [ORG, PR1, TM_OTHER]))
+  await rejected('عضو لا يُضاف مرتين لنفس المشروع', () => rpc(ADMIN,
+    `INSERT INTO ${S}.project_members(organization_id,project_id,member_id) VALUES ($1,$2,$3)`, [ORG, PR1, TM2]))
+  TASK1 = (await rpc(ADMIN, `INSERT INTO ${S}.project_tasks(organization_id,project_id,stage_id,title,assignee_id,priority,due_date)
+    VALUES ($1,$2,$3,'  مد الكابلات  ',$4,'high','2026-12-20') RETURNING id`, [ORG, PR1, st[2].id, TM2])).rows[0].id
+  TASK_NOSTAGE = (await rpc(ADMIN, `INSERT INTO ${S}.project_tasks(organization_id,project_id,title) VALUES ($1,$2,'شراء الأدوات') RETURNING id`, [ORG, PR1])).rows[0].id
+  const t = (await db.query(`SELECT * FROM ${S}.project_tasks WHERE id=$1`, [TASK1])).rows[0]
+  ok('مهمة مرتبطة بمرحلة ومسندة لعضو فريق، العنوان مشذَّب', t.title === 'مد الكابلات' && t.stage_id === st[2].id && t.assignee_id === TM2 && t.status === 'todo' && t.completed_at === null)
+  await rejected('مهمة بمرحلة من مشروع آخر مرفوضة', async () => {
+    const other = (await mkProject(ADMIN, ORG, { name: 'مشروع ثانٍ', stages: ['مرحلة أجنبية'] })).rows[0].id
+    const foreign = (await stagesOf(other))[0].id
+    await rpc(ADMIN, `INSERT INTO ${S}.project_tasks(organization_id,project_id,stage_id,title) VALUES ($1,$2,$3,'س')`, [ORG, PR1, foreign])
+  })
+  await rpc(ADMIN, `UPDATE ${S}.project_tasks SET status='done' WHERE id=$1`, [TASK1])
+  ok('إنجاز المهمة يضبط completed_at', (await db.query(`SELECT completed_at FROM ${S}.project_tasks WHERE id=$1`, [TASK1])).rows[0].completed_at !== null)
+  await rpc(ADMIN, `UPDATE ${S}.project_tasks SET status='doing' WHERE id=$1`, [TASK1])
+  ok('إعادة فتح المهمة تصفّر completed_at', (await db.query(`SELECT completed_at FROM ${S}.project_tasks WHERE id=$1`, [TASK1])).rows[0].completed_at === null)
+  await rejected('حالة مهمة غير صالحة مرفوضة (قيد)', () => rpc(ADMIN, `UPDATE ${S}.project_tasks SET status='x' WHERE id=$1`, [TASK1]))
+
+  await rpc(ADMIN, `DELETE FROM ${S}.project_members WHERE project_id=$1 AND member_id=$2`, [PR1, TM2])
+  ok('إزالة العضو من الفريق تفرّغ مهامه (assignee = NULL) ولا تحذفها',
+    (await db.query(`SELECT assignee_id FROM ${S}.project_tasks WHERE id=$1`, [TASK1])).rows[0].assignee_id === null)
+  await rpc(ADMIN, `INSERT INTO ${S}.project_members(organization_id,project_id,member_id) VALUES ($1,$2,$3)`, [ORG, PR1, TM2])
+  await rpc(ADMIN, `UPDATE ${S}.project_tasks SET assignee_id=$2 WHERE id=$1`, [TASK1, TM2])
+
+  await rejected('عضو انضم لمشروع لا يُحذف (يُؤرشف بدلاً من ذلك)', () => rpc(ADMIN, `DELETE FROM ${S}.team_members WHERE id=$1`, [TM2]))
+  await allowed('أرشفة عضو الفريق مسموحة', () => rpc(ADMIN, `UPDATE ${S}.team_members SET is_active=false WHERE id=$1`, [TM2]).then(() =>
+    rpc(ADMIN, `UPDATE ${S}.team_members SET is_active=true WHERE id=$1`, [TM2])))
+
+  await rpc(ADMIN, `DELETE FROM ${S}.project_stages WHERE id=$1`, [st[2].id])
+  ok('حذف مرحلة يُبقي مهامها بلا مرحلة', (await db.query(`SELECT stage_id FROM ${S}.project_tasks WHERE id=$1`, [TASK1])).rows[0].stage_id === null)
+}
+
+// — دورة حياة الحالة —
+await expectErr('تخطيط → إكمال مباشرة مرفوض', () => projStatus(ADMIN, PR1, 'completed'), /INVALID_TRANSITION/)
+await expectErr('حالة غير معروفة مرفوضة', () => projStatus(ADMIN, PR1, 'zzz'), /INVALID_TRANSITION/)
+await expectErr('عميل لا يغيّر حالة مشروع', () => projStatus(CUSTOMER, PR1, 'in_progress'), /NOT_AUTHORIZED/)
+await expectErr('مدير مؤسسة أخرى لا يغيّر حالة مشروعنا', () => projStatus(OTHER_ADMIN, PR1, 'in_progress'), /NOT_AUTHORIZED/)
+await expectErr('مشروع غير موجود', () => projStatus(ADMIN, '99999999-9999-9999-9999-999999999999', 'in_progress'), /PROJECT_NOT_FOUND/)
+await expectErr('زائر لا يستدعي set_project_status', () => asRole('anon', null, () => db.query(`SELECT ${S}.set_project_status($1,'in_progress','')`, [PR1])), /permission denied/i)
+await allowed('بدء التنفيذ يثبّت تاريخ البدء إن لم يُحدَّد', async () => {
+  await projStatus(ADMIN, PR1, 'in_progress')
+  const p = await projRow(PR1)
+  if (p.status !== 'in_progress' || !p.start_date) throw new Error(JSON.stringify(p))
+})
+await expectErr('الإكمال يتطلب اكتمال المراحل', () => projStatus(ADMIN, PR1, 'completed'), /STAGES_INCOMPLETE/)
+await rpc(ADMIN, `UPDATE ${S}.project_stages SET status='done' WHERE project_id=$1`, [PR1])
+await expectErr('الإكمال يتطلب إنجاز كل المهام', () => projStatus(ADMIN, PR1, 'completed'), /OPEN_TASKS/)
+await rpc(ADMIN, `UPDATE ${S}.project_tasks SET status='done' WHERE project_id=$1`, [PR1])
+
+// تكاليف المشروع = مصاريفه
+let EXP1, EXP_USD
+await allowed('مصروف مرتبط بالمشروع بالفئات الجديدة (مواد، عمالة)', async () => {
+  EXP1 = (await rpc(ADMIN, `INSERT INTO ${S}.expenses(organization_id,category,description,amount,currency,project_id) VALUES ($1,'materials','ألواح وكابلات',30000000,'SYP',$2) RETURNING id`, [ORG, PR1])).rows[0].id
+  EXP_USD = (await rpc(ADMIN, `INSERT INTO ${S}.expenses(organization_id,category,description,amount,currency,project_id) VALUES ($1,'labor','أجور الفريق',300,'USD',$2) RETURNING id`, [ORG, PR1])).rows[0].id
+})
+await denied('ربط مصروف بمشروع مؤسسة أخرى مرفوض (مفتاح مركّب)', () => rpc(ADMIN,
+  `INSERT INTO ${S}.expenses(organization_id,category,description,amount,project_id) VALUES ($1,'other','س',1,$2)`, [OTHER_ORG, PR1]))
+await allowed('مصروف بلا مشروع ما زال مسموحاً (التوافق مع المرحلة 6)', () => rpc(ADMIN,
+  `INSERT INTO ${S}.expenses(organization_id,category,description,amount) VALUES ($1,'rent','إيجار',1000000)`, [ORG]))
+await rejected('فئة مصروف غير معروفة مرفوضة (القيد الموسَّع)', () => rpc(ADMIN,
+  `INSERT INTO ${S}.expenses(organization_id,category,description,amount) VALUES ($1,'zzz','س',1)`, [ORG]))
+
+await allowed('الإكمال بعد اكتمال المراحل والمهام: completed_at يُضبط', async () => {
+  await projStatus(ADMIN, PR1, 'completed')
+  const p = await projRow(PR1)
+  if (p.status !== 'completed' || !p.completed_at) throw new Error(JSON.stringify(p))
+})
+
+// — التجميد بعد الإكمال —
+await expectErr('مشروع مكتمل: لا مهام جديدة', () => rpc(ADMIN, `INSERT INTO ${S}.project_tasks(organization_id,project_id,title) VALUES ($1,$2,'متأخرة')`, [ORG, PR1]), /PROJECT_CLOSED/)
+await expectErr('مشروع مكتمل: لا تعديل على مهمة', () => rpc(ADMIN, `UPDATE ${S}.project_tasks SET status='todo' WHERE id=$1`, [TASK1]), /PROJECT_CLOSED/)
+await expectErr('مشروع مكتمل: لا حذف مرحلة', () => rpc(ADMIN, `DELETE FROM ${S}.project_stages WHERE project_id=$1`, [PR1]), /PROJECT_CLOSED/)
+await expectErr('مشروع مكتمل: لا تبديل مراحل', async () => rpc(ADMIN, `SELECT ${S}.move_project_stage($1, 1)`, [(await stagesOf(PR1))[0].id]), /PROJECT_CLOSED/)
+await expectErr('مشروع مكتمل: لا تغيير في الفريق', () => rpc(ADMIN, `DELETE FROM ${S}.project_members WHERE project_id=$1`, [PR1]), /PROJECT_CLOSED/)
+await denied('مشروع مكتمل لا يُحذف', async () => {
+  const r = await rpc(ADMIN, `DELETE FROM ${S}.projects WHERE id=$1`, [PR1])
+  if (r.affectedRows === 0) throw new Error('permission denied (row-level security)')
+})
+await allowed('تكلفة متأخرة تُسجَّل على المشروع المكتمل (فاتورة تصل بعد التسليم)', () => rpc(ADMIN,
+  `INSERT INTO ${S}.expenses(organization_id,category,description,amount,project_id) VALUES ($1,'transport','نقل متأخر',500000,$2)`, [ORG, PR1]))
+await allowed('إعادة الفتح: مكتمل → قيد التنفيذ يصفّر completed_at ويفكّ التجميد', async () => {
+  await projStatus(ADMIN, PR1, 'in_progress')
+  const p = await projRow(PR1)
+  if (p.status !== 'in_progress' || p.completed_at !== null) throw new Error(JSON.stringify(p))
+  await rpc(ADMIN, `INSERT INTO ${S}.project_tasks(organization_id,project_id,title) VALUES ($1,$2,'تعديل بعد التسليم')`, [ORG, PR1])
+})
+
+// — التعليق والإلغاء والحذف —
+await allowed('تعليق وإعادة تشغيل', async () => {
+  await projStatus(ADMIN, PR1, 'on_hold')
+  await projStatus(ADMIN, PR1, 'in_progress')
+})
+await expectErr('الإلغاء بلا سبب مرفوض', () => projStatus(ADMIN, PR1, 'cancelled', '  '), /CANCEL_REASON_REQUIRED/)
+await allowed('إلغاء بسبب: يُحفظ السبب ويتجمّد المشروع', async () => {
+  await projStatus(ADMIN, PR1, 'cancelled', 'تراجع العميل')
+  const p = await projRow(PR1)
+  if (p.status !== 'cancelled' || p.cancel_reason !== 'تراجع العميل') throw new Error(JSON.stringify(p))
+})
+await expectErr('الملغى نهائي: لا إعادة فتح', () => projStatus(ADMIN, PR1, 'in_progress'), /INVALID_TRANSITION/)
+await expectErr('الملغى مجمَّد: لا إضافة مهام', () => rpc(ADMIN, `INSERT INTO ${S}.project_tasks(organization_id,project_id,title) VALUES ($1,$2,'س')`, [ORG, PR1]), /PROJECT_CLOSED/)
+await allowed('بعد إلغاء المشروع يمكن إنشاء مشروع جديد لنفس أمر البيع', async () => {
+  const p2 = (await mkProject(ADMIN, ORG, { name: 'مشروع بديل', order_id: PORDER })).rows[0].id
+  const row = await projRow(p2)
+  if (!/-0004$/.test(row.project_number) && !/-000\d$/.test(row.project_number)) throw new Error(row.project_number)
+  await rpc(ADMIN, `DELETE FROM ${S}.projects WHERE id=$1`, [p2])
+})
+await allowed('حذف مشروع ملغى مسموح: مراحله ومهامه تُحذف وتكاليفه تبقى كمصاريف مفصولة عنه', async () => {
+  const before = (await db.query(`SELECT count(*)::int c FROM ${S}.expenses WHERE project_id=$1`, [PR1])).rows[0].c
+  if (before !== 3) throw new Error(`before=${before}`)
+  await rpc(ADMIN, `DELETE FROM ${S}.projects WHERE id=$1`, [PR1])
+  const x = (await db.query(`SELECT
+      (SELECT count(*)::int FROM ${S}.project_stages WHERE project_id=$1) st,
+      (SELECT count(*)::int FROM ${S}.project_tasks WHERE project_id=$1) tk,
+      (SELECT count(*)::int FROM ${S}.project_members WHERE project_id=$1) mb,
+      (SELECT count(*)::int FROM ${S}.expenses WHERE id IN ($2,$3) AND project_id IS NULL) ex`, [PR1, EXP1, EXP_USD])).rows[0]
+  if (x.st || x.tk || x.mb || x.ex !== 2) throw new Error(JSON.stringify(x))
+})
+await allowed('حذف عضو الفريق ممكن بعد زوال مشاريعه', async () => {
+  await rpc(ADMIN, `DELETE FROM ${S}.team_members WHERE id=$1`, [TM2])
+})
+{
+  const p3 = (await mkProject(ADMIN, ORG, { name: 'قيد التنفيذ' })).rows[0].id
+  await projStatus(ADMIN, p3, 'in_progress')
+  const r = await rpc(ADMIN, `DELETE FROM ${S}.projects WHERE id=$1`, [p3])
+  ok('مشروع قيد التنفيذ لا يُحذف (سياسة الحذف: تخطيط/ملغى فقط)', r.affectedRows === 0 && (await projRow(p3)) !== undefined)
+  await projStatus(ADMIN, p3, 'cancelled', 'اختبار')
+  await rpc(ADMIN, `DELETE FROM ${S}.projects WHERE id=$1`, [p3])
+}
+
+// — تراجع الترحيل 10 —
+await allowed('سكربت تراجع الترحيل 10 يعمل', () => db.exec(file('supabase/rollback/20260711_projects_down.sql')))
+{
+  const r = await db.query(`
+    SELECT (SELECT count(*)::int FROM information_schema.tables WHERE table_schema='solar_energy_syria'
+              AND table_name IN ('team_members','project_counters','projects','project_stages','project_members','project_tasks')) AS tables,
+           (SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+              WHERE n.nspname='solar_energy_syria' AND p.proname IN
+              ('create_project','set_project_status','move_project_stage','projects_assign_number','projects_before_update',
+               'project_stages_before_write','project_tasks_before_write','project_members_after_delete','project_children_guard')) AS funcs,
+           (SELECT count(*)::int FROM information_schema.columns WHERE table_schema='solar_energy_syria' AND table_name='expenses' AND column_name='project_id') AS col,
+           (SELECT count(*)::int FROM solar_energy_syria.expenses) AS expenses_left,
+           (SELECT count(*)::int FROM solar_energy_syria.expenses WHERE category IN ('materials','labor','subcontract')) AS new_cats`)
+  const x = r.rows[0]
+  ok('التراجع يحذف جداول ودوال المرحلة 7 وعمود project_id ويُبقي المصاريف بفئات قديمة',
+    x.tables === 0 && x.funcs === 0 && x.col === 0 && x.expenses_left >= 3 && x.new_cats === 0, JSON.stringify(x))
+  await rejected('بعد التراجع تعود فئات المصاريف القديمة فقط', () => rpc(ADMIN,
+    `INSERT INTO ${S}.expenses(organization_id,category,description,amount) VALUES ($1,'materials','س',1)`, [ORG]))
+  ok('بصمة public/auth بعد تراجع الترحيل 10 كما كانت', (await fingerprint()) === beforeProjects)
+  await db.exec(file('supabase/migrations/20260711000010_projects.sql'))
+  await db.exec(file('supabase/rollback/20260711_projects_down.sql'))
+}
+
 // — تراجع الترحيل 9 —
 await allowed('سكربت تراجع الترحيل 9 يعمل', () => db.exec(file('supabase/rollback/20260711_sales_payments_expenses_down.sql')))
 {

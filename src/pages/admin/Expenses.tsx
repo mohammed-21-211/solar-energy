@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Plus, Receipt } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useSuppliers } from '../../hooks/useCatalog'
+import { useProjects } from '../../hooks/useProjects'
 import { useExpenses, useSalesActions } from '../../hooks/useSales'
 import { presetRange, isInRange, type DatePreset, type DateRange } from '../../lib/dateRange'
 import { formatCurrency, formatDate, formatNumber } from '../../lib/format'
@@ -28,6 +29,7 @@ import type { Expense, ExpenseCategory, PaymentMethod, QuoteCurrency } from '../
 export default function AdminExpenses() {
   const { expenses, isLoading, error, missingTable, refetch } = useExpenses()
   const { suppliers } = useSuppliers()
+  const { projects } = useProjects()
   const { saveExpense, deleteExpense, isSubmitting } = useSalesActions()
 
   const [category, setCategory] = useState<ExpenseCategory | 'all'>('all')
@@ -45,6 +47,8 @@ export default function AdminExpenses() {
   const totals = useMemo(() => summarizeFinance({ payments: [], orders: [], expenses: rows }).expenses, [rows])
   const totalsText = CURRENCY_LIST.filter(c => totals[c] !== undefined).map(c => formatCurrency(totals[c], c)).join(' + ')
 
+  const projectName = useMemo(() => new Map(projects.map(p => [p.id, p.name])), [projects])
+
   const columns = useMemo<Column<Expense>[]>(() => [
     {
       key: 'date', header: 'التاريخ', cell: e => formatDate(e.expense_date), sortValue: e => e.expense_date,
@@ -54,6 +58,7 @@ export default function AdminExpenses() {
       cell: e => (
         <div className="min-w-0">
           <p className="truncate">{e.description}</p>
+          {e.project_id && projectName.get(e.project_id) && <p className="text-xs text-primary-700 truncate">مشروع: {projectName.get(e.project_id)}</p>}
           {e.reference && <p className="text-xs text-neutral-500" dir="ltr">{e.reference}</p>}
         </div>
       ),
@@ -81,7 +86,7 @@ export default function AdminExpenses() {
         </div>
       ),
     },
-  ], [])
+  ], [projectName])
 
   const openNew = () => { setErrors({}); setEditing({ id: null, form: emptyExpenseForm(todayISO()) }) }
   const set = <K extends keyof ExpenseForm>(key: K, value: ExpenseForm[K]) =>
@@ -195,6 +200,14 @@ export default function AdminExpenses() {
                 </Select>
               </Field>
             </div>
+            <Field label="مشروع التركيب" hint="يُحتسب كتكلفة على المشروع (اختياري)">
+              <Select value={editing.form.project_id} onChange={e => set('project_id', e.target.value)}>
+                <option value="">بدون</option>
+                {projects.filter(p => p.status !== 'cancelled' || p.id === editing.form.project_id).map(p => (
+                  <option key={p.id} value={p.id}>{p.project_number} — {p.name}</option>
+                ))}
+              </Select>
+            </Field>
             <Field label="رقم المرجع" hint="رقم الفاتورة أو الإيصال (اختياري)">
               <Input dir="ltr" value={editing.form.reference} onChange={e => set('reference', e.target.value)} />
             </Field>

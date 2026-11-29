@@ -382,6 +382,8 @@ export interface Payment {
 
 export type ExpenseCategory =
   | 'rent' | 'salaries' | 'transport' | 'fuel' | 'marketing' | 'utilities' | 'maintenance' | 'supplies' | 'taxes' | 'other'
+  // فئات مشاريع التركيب (الترحيل 10)
+  | 'materials' | 'labor' | 'subcontract'
 
 export interface Expense {
   id: string
@@ -394,6 +396,8 @@ export interface Expense {
   payment_method: PaymentMethod
   supplier_id: string | null
   order_id: string | null
+  /** مشروع التركيب الذي يخصّه المصروف (الترحيل 10) */
+  project_id?: string | null
   reference: string
   created_by: string | null
   created_at: string
@@ -474,4 +478,90 @@ export interface ProductFilter {
   maxPrice: number
   searchQuery: string
   sortBy: 'price_asc' | 'price_desc' | 'newest' | 'popular'
+}
+
+// ======================================================
+// مشاريع التركيب (المرحلة 7)
+// ======================================================
+export type TeamSpecialty = 'engineer' | 'electrician' | 'technician' | 'installer' | 'supervisor' | 'driver' | 'other'
+
+export interface TeamMember {
+  id: string
+  organization_id: string
+  full_name: string
+  phone: string
+  specialty: TeamSpecialty
+  notes: string
+  is_active: boolean
+  created_at: string
+  updated_at: string
+}
+
+export type ProjectStatus = 'planning' | 'scheduled' | 'in_progress' | 'on_hold' | 'completed' | 'cancelled'
+export type ProjectSystemType = 'off_grid' | 'hybrid' | 'on_grid' | 'other'
+
+export interface Project {
+  id: string
+  organization_id: string
+  project_number: string
+  name: string
+  customer_id: string | null
+  order_id: string | null
+  manager_id: string | null
+  system_type: ProjectSystemType
+  capacity_kw: number | null
+  governorate: string
+  address: string
+  status: ProjectStatus
+  start_date: string | null
+  due_date: string | null
+  completed_at: string | null
+  budget: number | null
+  currency: QuoteCurrency
+  cancel_reason: string
+  notes: string
+  created_at: string
+  updated_at: string
+}
+
+export type StageStatus = 'pending' | 'in_progress' | 'done'
+
+export interface ProjectStage {
+  id: string
+  organization_id: string
+  project_id: string
+  position: number
+  name: string
+  status: StageStatus
+  planned_start: string | null
+  planned_end: string | null
+  completed_at: string | null
+  notes: string
+  created_at: string
+}
+
+export interface ProjectMember {
+  organization_id: string
+  project_id: string
+  member_id: string
+  role_title: string
+  created_at: string
+}
+
+export type TaskStatus = 'todo' | 'doing' | 'done' | 'blocked'
+export type TaskPriority = 'low' | 'normal' | 'high' | 'urgent'
+
+export interface ProjectTask {
+  id: string
+  organization_id: string
+  project_id: string
+  stage_id: string | null
+  title: string
+  notes: string
+  assignee_id: string | null
+  priority: TaskPriority
+  status: TaskStatus
+  due_date: string | null
+  completed_at: string | null
+  created_at: string
 }

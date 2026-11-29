@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { ArrowRight, Ban, CheckCircle2, CreditCard, PackageCheck, Truck } from 'lucide-react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { ArrowRight, Ban, CheckCircle2, CreditCard, FolderKanban, PackageCheck, Truck } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useOrder, useSalesActions } from '../../hooks/useSales'
 import { formatCurrency, formatDate, formatDateTime, formatNumber } from '../../lib/format'
 import { lastUsedRate } from '../../lib/quotes'
 import { useQuotes } from '../../hooks/useQuotes'
+import { useProjectForOrder } from '../../hooks/useProjects'
+import { ProjectFormDrawer } from '../../components/projects/ProjectsBits'
 import {
   CHANNEL_LABELS, PAYMENT_METHODS, allowedOrderTransitions, orderBalance, orderBuyerName, orderCurrency, orderLabel,
   orderPaid, paymentStatusOf,
@@ -46,6 +48,9 @@ export default function AdminOrderDetail() {
   const { id } = useParams<{ id: string }>()
   const { order, payments, financial, isLoading, error, missingTable, refetch } = useOrder(id)
   const { quotes } = useQuotes()
+  const navigate = useNavigate()
+  const { project: linkedProject } = useProjectForOrder(id)
+  const [projectOpen, setProjectOpen] = useState(false)
   const { setStatus, isSubmitting } = useSalesActions()
   const [pending, setPending] = useState<OrderStatus | null>(null)
   const [cancelReason, setCancelReason] = useState('')
@@ -113,6 +118,13 @@ export default function AdminOrderDetail() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {linkedProject ? (
+            <Link to={`/admin/projects/${linkedProject.id}`} className="btn-secondary text-sm inline-flex items-center gap-2">
+              <FolderKanban className="w-4 h-4" aria-hidden /> المشروع <span dir="ltr" className="font-mono">{linkedProject.project_number}</span>
+            </Link>
+          ) : order.status !== 'cancelled' && !missingTable && (
+            <Button variant="secondary" icon={<FolderKanban className="w-4 h-4" aria-hidden />} onClick={() => setProjectOpen(true)}>إنشاء مشروع تركيب</Button>
+          )}
           {canPay && (
             <Button icon={<CreditCard className="w-4 h-4" aria-hidden />} onClick={() => setPayOpen(true)}>تسجيل دفعة</Button>
           )}
@@ -296,6 +308,16 @@ export default function AdminOrderDetail() {
         confirmLabel={pending ? CONFIRM_COPY[pending].label : undefined}
         tone="primary"
         loading={isSubmitting}
+      />
+
+      <ProjectFormDrawer
+        open={projectOpen}
+        onClose={() => setProjectOpen(false)}
+        initial={{
+          name: `تركيب منظومة — ${buyer}`, order_id: order.id, customer_id: order.customer_id ?? '',
+          address: order.shipping_address ?? '', currency: currency,
+        }}
+        onSaved={newId => { if (newId) navigate(`/admin/projects/${newId}`) }}
       />
     </div>
   )

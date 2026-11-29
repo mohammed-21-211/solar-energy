@@ -87,3 +87,21 @@ describe('وحدة المبيعات والمالية', () => {
     expect(buildBreadcrumbs('/admin/expenses')[1]).toEqual({ label: 'المصاريف' })
   })
 })
+
+describe('وحدة مشاريع التركيب', () => {
+  it('مجموعة «التنفيذ» تضم المشاريع وفريق العمل قبل المالية', async () => {
+    const { DASHBOARD_NAV } = await import('./navigation')
+    const labels = DASHBOARD_NAV.map(g => g.label)
+    expect(labels.indexOf('التنفيذ')).toBeGreaterThan(-1)
+    expect(labels.indexOf('التنفيذ')).toBeLessThan(labels.indexOf('المالية'))
+    expect(DASHBOARD_NAV.find(g => g.label === 'التنفيذ')?.items.map(i => i.to)).toEqual(['/admin/projects', '/admin/team'])
+  })
+
+  it('صفحة المشروع تطابق قسم المشاريع في المسار', () => {
+    expect(buildBreadcrumbs('/admin/projects/abc')).toEqual([
+      { label: 'لوحة التحكم', to: '/admin' },
+      { label: 'مشاريع التركيب' },
+    ])
+    expect(buildBreadcrumbs('/admin/team')[1]).toEqual({ label: 'فريق العمل' })
+  })
+})
