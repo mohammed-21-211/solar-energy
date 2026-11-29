@@ -37,6 +37,7 @@ const AdminTicketDetail = lazy(() => import('./pages/admin/TicketDetail'))
 const AdminWarranties = lazy(() => import('./pages/admin/Warranties'))
 const AdminExpenses   = lazy(() => import('./pages/admin/Expenses'))
 const AdminFinance    = lazy(() => import('./pages/admin/Finance'))
+const AdminAnalytics  = lazy(() => import('./pages/admin/Analytics'))
 const AdminProducts   = lazy(() => import('./pages/admin/Products'))
 const AdminCatalog    = lazy(() => import('./pages/admin/Catalog'))
 const AdminInventory  = lazy(() => import('./pages/admin/Inventory'))
@@ -135,6 +136,7 @@ export default function App() {
               <Route path="warranties" element={<AdminWarranties />} />
               <Route path="expenses" element={<AdminExpenses />} />
               <Route path="finance"  element={<AdminFinance />} />
+              <Route path="analytics" element={<AdminAnalytics />} />
               <Route path="products"  element={<AdminProducts />} />
               <Route path="catalog"   element={<AdminCatalog />} />
               <Route path="inventory" element={<AdminInventory />} />

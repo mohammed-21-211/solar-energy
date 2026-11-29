@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Suspense, lazy, useState } from 'react'
 import { Package, Plus, ShoppingCart, Trash2, Banknote, Clock } from 'lucide-react'
 import toast from 'react-hot-toast'
 import Button from '../../components/ui/Button'
@@ -17,6 +17,9 @@ import { TabPanel, Tabs } from '../../components/ui/Tabs'
 import { formatCurrency, formatNumber } from '../../lib/format'
 import type { DatePreset } from '../../lib/dateRange'
 import type { OrderStatus } from '../../types'
+
+const SalesTrendChart = lazy(() => import('../../components/reports/ReportCharts').then(m => ({ default: m.SalesTrendChart })))
+const FinanceChart = lazy(() => import('../../components/reports/ReportCharts').then(m => ({ default: m.FinanceChart })))
 
 // ======================================================
 // معرض مكوّنات نظام التصميم — يعمل في وضع التطوير فقط (لا يدخل نسخة الإنتاج).
@@ -110,6 +113,23 @@ export default function UiGallery() {
             items={DEMO_CATEGORIES}
             formatValue={v => formatCurrency(v)}
           />
+        </Card>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card title="التحليلات: اتجاه الإيراد" description="Recharts (lazy) — RTL: أول نقطة على اليمين">
+          <Suspense fallback={<Skeleton className="h-64 w-full" />}>
+            <SalesTrendChart points={DEMO_SERIES} caption="مثال: الإيراد اليومي" />
+          </Suspense>
+        </Card>
+        <Card title="التحليلات: المقبوض والمصاريف" description="مثال بالدولار">
+          <Suspense fallback={<Skeleton className="h-64 w-full" />}>
+            <FinanceChart
+              currency="USD"
+              caption="مثال: المقبوض والمصاريف"
+              points={DEMO_SERIES.slice(0, 12).map((p, i) => ({ key: p.key, label: p.label, collected: p.value / 1000, expenses: (p.value / 1000) * (0.3 + (i % 4) * 0.15) }))}
+            />
+          </Suspense>
         </Card>
       </div>
 

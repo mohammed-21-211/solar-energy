@@ -123,3 +123,17 @@ describe('وحدة الصيانة', () => {
     expect(buildBreadcrumbs('/admin/warranties')[1]).toEqual({ label: 'الضمانات' })
   })
 })
+
+describe('وحدة التحليلات', () => {
+  it('مجموعة «التقارير» بعد المالية وقبل النظام، وفيها التحليلات', async () => {
+    const { DASHBOARD_NAV } = await import('./navigation')
+    const labels = DASHBOARD_NAV.map(g => g.label)
+    expect(labels.indexOf('التقارير')).toBeGreaterThan(labels.indexOf('المالية'))
+    expect(labels.indexOf('التقارير')).toBeLessThan(labels.indexOf('النظام'))
+    expect(DASHBOARD_NAV.find(g => g.label === 'التقارير')?.items.map(i => i.to)).toEqual(['/admin/analytics'])
+  })
+
+  it('مسار التنقل لصفحة التحليلات', () => {
+    expect(buildBreadcrumbs('/admin/analytics')).toEqual([{ label: 'لوحة التحكم', to: '/admin' }, { label: 'التحليلات' }])
+  })
+})

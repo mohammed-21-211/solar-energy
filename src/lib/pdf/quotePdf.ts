@@ -51,7 +51,7 @@ async function fetchBytes(url: string): Promise<Uint8Array> {
   return new Uint8Array(await res.arrayBuffer())
 }
 
-async function loadDefaultFonts(): Promise<PdfFonts> {
+export async function loadDefaultFonts(): Promise<PdfFonts> {
   const [regularArabic, regularLatin, boldArabic, boldLatin] = await Promise.all([
     fetchBytes(arabicRegularUrl), fetchBytes(latinRegularUrl), fetchBytes(arabicBoldUrl), fetchBytes(latinBoldUrl),
   ])
@@ -59,7 +59,7 @@ async function loadDefaultFonts(): Promise<PdfFonts> {
 }
 
 /** الشعار من رابط الشركة؛ أي فشل (CORS، صيغة غير مدعومة) يعني ترويسة نصية بلا شعار */
-async function loadLogo(url: string): Promise<{ bytes: Uint8Array } | null> {
+export async function loadLogo(url: string): Promise<{ bytes: Uint8Array } | null> {
   if (!url) return null
   try {
     return { bytes: await fetchBytes(url) }
@@ -71,21 +71,21 @@ async function loadLogo(url: string): Promise<{ bytes: Uint8Array } | null> {
 // ------------------------------------------------------
 // مقاييس الصفحة
 // ------------------------------------------------------
-const PAGE_W = 595.28 // A4
-const PAGE_H = 841.89
-const MARGIN = 40
-const CONTENT_W = PAGE_W - MARGIN * 2
-const RIGHT = PAGE_W - MARGIN
-const FOOTER_H = 44
+export const PAGE_W = 595.28 // A4
+export const PAGE_H = 841.89
+export const MARGIN = 40
+export const CONTENT_W = PAGE_W - MARGIN * 2
+export const RIGHT = PAGE_W - MARGIN
+export const FOOTER_H = 44
 const LINE = 1.55
 
-const INK = rgb(0.1, 0.12, 0.11)
-const MUTED = rgb(0.38, 0.41, 0.4)
-const HAIRLINE = rgb(0.85, 0.87, 0.86)
-const PANEL = rgb(0.965, 0.972, 0.968)
-const WHITE = rgb(1, 1, 1)
+export const INK = rgb(0.1, 0.12, 0.11)
+export const MUTED = rgb(0.38, 0.41, 0.4)
+export const HAIRLINE = rgb(0.85, 0.87, 0.86)
+export const PANEL = rgb(0.965, 0.972, 0.968)
+export const WHITE = rgb(1, 1, 1)
 
-function brandColor(hex: string, fallback: [number, number, number]): RGB {
+export function brandColor(hex: string, fallback: [number, number, number]): RGB {
   const c = parseHex(hex)
   return c ? rgb(c.r / 255, c.g / 255, c.b / 255) : rgb(...fallback)
 }
@@ -99,7 +99,7 @@ interface Face { font: PDFFont; chars: Set<number> }
 interface Faces { arabic: Face; latin: Face }
 interface Piece { text: string; font: PDFFont; width: number }
 
-const face = (font: PDFFont): Face => ({ font, chars: new Set(font.getCharacterSet()) })
+export const face = (font: PDFFont): Face => ({ font, chars: new Set(font.getCharacterSet()) })
 
 /** إزالة ما لا يُرسم: محارف خارج BMP ومحارف التحكم */
 function clean(text: string): string {
@@ -107,7 +107,7 @@ function clean(text: string): string {
   return text.replace(/[\u{10000}-\u{10FFFF}]/gu, '').replace(/[\u0000-\u0009\u000b-\u001f]/g, '')
 }
 
-class Painter {
+export class Painter {
   constructor(private regular: Faces, private bold: Faces) {}
 
   private pick(faces: Faces, cp: number, rtl: boolean): PDFFont | null {

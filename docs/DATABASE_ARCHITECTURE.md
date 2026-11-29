@@ -428,3 +428,9 @@ select version, name from supabase_migrations.schema_migrations order by version
 - **إثبات العزل:** بصمة `isolation_fingerprint.sql` قبل وبعد **متطابقة** (columns / funcs / policies / schemas / triggers).
 - **تحقّق صلاحيات حيّ:** RLS مفعّل على الجداول الأربعة؛ `authenticated` بلا INSERT على التذاكر وبلا UPDATE على عمود `status`، بلا INSERT على `end_date`، بلا UPDATE/DELETE على السجل، بلا SELECT على العدّاد؛ `anon` بلا SELECT ولا EXECUTE؛ دوال الإنشاء/الحالة/الإبطال `EXECUTE` للمصادَقين.
 - **فحص سلوك حيّ بدخول المدير (معاملة أُلغيت، 0 صفوف متبقية):** نهاية الضمان بعد 12 شهراً، التغطية مثبَّتة، بدء المعالجة بلا فني مرفوض، حل وإغلاق، سجل من 5 أحداث، تعديل المغلقة مرفوض (`TICKET_CLOSED`)، تغيير الحالة مباشرة مرفوض.
+
+### 2026-11-29: المرحلة 9 (التحليلات) — بلا ترحيل
+- لا كائنات جديدة ولا تغيير على القاعدة. الكود يقرأ فقط من جداول المراحل 3–8 (`orders`, `order_items`, `payments`, `expenses`, `leads`, `quotes`, `projects`, `maintenance_tickets`, `warranties`).
+- **فحص حيّ (قراءة فقط):** استعلام على `information_schema.columns` تأكد أن كل الأعمدة التي تختارها التقارير موجودة في `solar_energy_syria` (صفر أعمدة ناقصة).
+- الصلاحيات كما هي: الجداول الحساسة (دفعات، مصاريف، عملاء محتملون، عروض، مشاريع، تذاكر، ضمانات) بسياسات مدير المؤسسة فقط، فلا تُقرأ التقارير بدونه.
+
