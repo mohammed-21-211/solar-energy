@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase, ORGANIZATION_ID } from '../supabase/client'
 import { isMissingObjectError } from '../lib/catalog'
-import { quoteErrorMessage } from '../lib/quotes'
+import { useAuth } from '../context/AuthContext'
+import {
+  QUOTE_ITEM_PUBLIC_COLUMNS, QUOTE_PUBLIC_COLUMNS, mergeQuoteCosts, parseQuoteCosts, quoteErrorMessage, type QuoteCosts,
+} from '../lib/quotes'
 import { useOrgList } from './useCrm'
 import type { Quote, QuoteItem, QuoteSettings, QuoteStatus } from '../types'
 
 // ======================================================
-// عروض الأسعار (المرحلة 5). كل الجداول لمدير المؤسسة فقط (RLS) وفيها التكلفة والربح.
+// عروض الأسعار (المرحلة 5). الوصول بصلاحية قسم العروض (RLS)؛ التكلفة والربح لمن يملك صلاحية costs فقط:
+// أعمدتها محجوبة في القاعدة وتُجلب عبر get_quote_costs (لا select('*') على العروض).
 // الكتابة على العروض وبنودها عبر دالتَي save_quote وset_quote_status حصراً.
 // قبل تطبيق الترحيل 8 تظهر missingTable = true بدل رسالة خطأ تقنية.
 // ======================================================
@@ -14,7 +18,7 @@ import type { Quote, QuoteItem, QuoteSettings, QuoteStatus } from '../types'
 const NEWEST = { column: 'created_at', ascending: false }
 
 export function useQuotes() {
-  const { items, ...rest } = useOrgList<Quote>('quotes', NEWEST)
+  const { items, ...rest } = useOrgList<Quote>('quotes', NEWEST, undefined, undefined, true, QUOTE_PUBLIC_COLUMNS)
   return { quotes: items, ...rest }
 }
 
@@ -26,11 +30,14 @@ export function useQuote(id: string | undefined) {
   const [error, setError] = useState<string | null>(null)
   const [missingTable, setMissingTable] = useState(false)
 
+  const { can } = useAuth()
+  const canCosts = can('costs')
+
   const fetchOne = useCallback(async () => {
     if (!id) { setIsLoading(false); return }
     setIsLoading(true)
     setError(null)
-    const q = await supabase.from('quotes' as 'orders').select('*').eq('id', id).eq('organization_id', ORGANIZATION_ID).maybeSingle()
+    const q = await supabase.from('quotes' as 'orders').select(QUOTE_PUBLIC_COLUMNS).eq('id', id).eq('organization_id', ORGANIZATION_ID).maybeSingle()
     if (q.error) {
       const missing = isMissingObjectError(q.error)
       setMissingTable(missing)
@@ -39,16 +46,32 @@ export function useQuote(id: string | undefined) {
       return
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const rows = await (supabase.from('quote_items' as 'orders') as any).select('*').eq('quote_id', id).order('position', { ascending: true })
+    const rows = await (supabase.from('quote_items' as 'orders') as any).select(QUOTE_ITEM_PUBLIC_COLUMNS).eq('quote_id', id).order('position', { ascending: true })
     if (rows.error) {
       setError(rows.error.message)
       setIsLoading(false)
       return
     }
-    setQuote((q.data as unknown as Quote | null) ?? null)
-    setItems((rows.data as unknown as QuoteItem[]) ?? [])
+    // التكلفة: عبر الدالة لمن يملك الصلاحية. قبل تطبيق الترحيل 12 تُقرأ الأعمدة مباشرة (كما كان).
+    let costs: QuoteCosts | null = null
+    if (canCosts) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const c = await (supabase.rpc as any)('get_quote_costs', { p_quote_id: id })
+      if (!c.error) {
+        costs = parseQuoteCosts(c.data)
+      } else if (isMissingObjectError(c.error)) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const direct = await (supabase.from('quotes' as 'orders') as any).select('cost_total, uncosted_items').eq('id', id).maybeSingle()
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const dItems = await (supabase.from('quote_items' as 'orders') as any).select('id, unit_cost, cost_currency').eq('quote_id', id)
+        if (!direct.error && !dItems.error) costs = parseQuoteCosts({ ...direct.data, items: dItems.data })
+      }
+    }
+    const merged = mergeQuoteCosts((q.data as unknown as Quote | null) ?? null, (rows.data as unknown as QuoteItem[]) ?? [], costs)
+    setQuote(merged.quote)
+    setItems(merged.items)
     setIsLoading(false)
-  }, [id])
+  }, [id, canCosts])
 
   useEffect(() => { fetchOne() }, [fetchOne])
 

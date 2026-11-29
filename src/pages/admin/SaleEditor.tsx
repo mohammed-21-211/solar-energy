@@ -6,6 +6,8 @@ import { useCustomers, useLeads } from '../../hooks/useCrm'
 import { useProducts } from '../../hooks/useProducts'
 import { useProductCosts } from '../../hooks/useInventory'
 import { useQuoteSettings, useQuotes } from '../../hooks/useQuotes'
+import { useRecentRates } from '../../hooks/useExchangeRates'
+import { latestRate } from '../../lib/exchangeRates'
 import { useSalesActions } from '../../hooks/useSales'
 import {
   CURRENCY_LIST, QUOTE_CURRENCIES, computeQuoteTotals, emptyItem, emptyQuoteForm, formToPayload, hasQuoteErrors,
@@ -16,7 +18,7 @@ import Card from '../../components/ui/Card'
 import Button from '../../components/ui/Button'
 import { Field, Input, Select, Textarea } from '../../components/ui/Field'
 import { SkeletonRows } from '../../components/ui/Skeleton'
-import { ProfitPanel, TotalsBlock } from '../../components/quotes/QuoteBits'
+import { CostOnly, ProfitPanel, TotalsBlock } from '../../components/quotes/QuoteBits'
 import type { QuoteCurrency } from '../../types'
 
 // ======================================================
@@ -62,7 +64,10 @@ export default function AdminSaleEditor() {
   const form = draft ?? initial
   const parsed = useMemo(() => (form ? parseForm(form) : null), [form])
   const totals = useMemo(() => (parsed ? computeQuoteTotals(parsed) : null), [parsed])
-  const suggestedRate = useMemo(() => lastUsedRate(quotes), [quotes])
+  // الاقتراح: أحدث سعر مسجَّل في جدول أسعار الصرف، وإلا آخر سعر استُخدم في عرض سابق
+  const recentRates = useRecentRates()
+  const tableRate = useMemo(() => latestRate(recentRates), [recentRates])
+  const suggestedRate = useMemo(() => tableRate ?? lastUsedRate(quotes), [tableRate, quotes])
 
   if (!form || !parsed || !totals) return <SkeletonRows columns={3} />
 
@@ -202,7 +207,7 @@ export default function AdminSaleEditor() {
               </Field>
               {suggestedRate && !form.exchange_rate && (
                 <p className="sm:col-span-2 -mt-2 text-xs text-neutral-600">
-                  آخر سعر استخدمته في عرض سابق:{' '}
+                  {tableRate ? 'أحدث سعر مسجَّل في جدول أسعار الصرف:' : 'آخر سعر استخدمته في عرض سابق:'}{' '}
                   <button type="button" className="font-bold text-primary-700 underline nums" onClick={() => set('exchange_rate', String(suggestedRate))}>
                     {suggestedRate}
                   </button>
@@ -267,6 +272,7 @@ export default function AdminSaleEditor() {
                       <Field label={`سعر الوحدة (${QUOTE_CURRENCIES[currency].symbol})`} className="sm:col-span-4">
                         <Input inputMode="decimal" dir="ltr" value={item.unit_price} onChange={e => setItem(item.key, { unit_price: e.target.value })} aria-label={`سعر البند ${index + 1}`} />
                       </Field>
+                      <CostOnly>
                       <Field label="التكلفة (داخلي)" className="sm:col-span-3">
                         <Input inputMode="decimal" dir="ltr" value={item.unit_cost} onChange={e => setItem(item.key, { unit_cost: e.target.value })} placeholder="اختياري" />
                       </Field>
@@ -275,6 +281,7 @@ export default function AdminSaleEditor() {
                           {CURRENCY_LIST.map(c => <option key={c} value={c}>{QUOTE_CURRENCIES[c].symbol}</option>)}
                         </Select>
                       </Field>
+                      </CostOnly>
                       <div className="sm:col-span-3 flex items-end pb-1 text-sm">
                         <div>
                           <span className="text-fg-muted text-xs block">الإجمالي</span>

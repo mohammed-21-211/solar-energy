@@ -1,6 +1,8 @@
 import {
-  BarChart3, CalendarClock, FileText, FolderKanban, HardHat, Landmark, Layers, LayoutDashboard, Package, Receipt, Settings, ShieldCheck, ShoppingCart, Target, Users, Warehouse, Wrench, type LucideIcon,
+  BarChart3, Coins, History, UserCog, CalendarClock, FileText, FolderKanban, HardHat, Landmark, Layers, LayoutDashboard, Package, Receipt, Settings, ShieldCheck, ShoppingCart, Target, Users, Warehouse, Wrench, type LucideIcon,
 } from 'lucide-react'
+import { SECTION_ACCESS, type AdminSection } from '../../lib/adminAccess'
+import { canAccess } from '../../lib/permissions'
 
 // ======================================================
 // قائمة لوحة التحكم ومسارات Breadcrumbs — مصدر واحد
@@ -14,6 +16,8 @@ export interface NavItem {
   label: string
   icon: LucideIcon
   end?: boolean
+  /** القسم لفحص الصلاحية (lib/adminAccess) */
+  section: AdminSection
 }
 
 export interface NavGroup {
@@ -25,61 +29,71 @@ export const DASHBOARD_NAV: NavGroup[] = [
   {
     label: 'عام',
     items: [
-      { to: DASHBOARD_ROOT, label: 'نظرة عامة', icon: LayoutDashboard, end: true },
+      { to: DASHBOARD_ROOT, label: 'نظرة عامة', icon: LayoutDashboard, end: true, section: 'overview' },
     ],
   },
   {
     label: 'العملاء',
     items: [
-      { to: `${DASHBOARD_ROOT}/customers`, label: 'العملاء', icon: Users },
-      { to: `${DASHBOARD_ROOT}/leads`, label: 'العملاء المحتملون', icon: Target },
-      { to: `${DASHBOARD_ROOT}/follow-ups`, label: 'المتابعات', icon: CalendarClock },
+      { to: `${DASHBOARD_ROOT}/customers`, label: 'العملاء', icon: Users, section: 'customers' },
+      { to: `${DASHBOARD_ROOT}/leads`, label: 'العملاء المحتملون', icon: Target, section: 'leads' },
+      { to: `${DASHBOARD_ROOT}/follow-ups`, label: 'المتابعات', icon: CalendarClock, section: 'followUps' },
     ],
   },
   {
     label: 'المبيعات والمخزون',
     items: [
-      { to: `${DASHBOARD_ROOT}/quotes`, label: 'عروض الأسعار', icon: FileText },
-      { to: `${DASHBOARD_ROOT}/orders`, label: 'الطلبات', icon: ShoppingCart },
-      { to: `${DASHBOARD_ROOT}/products`, label: 'المنتجات', icon: Package },
-      { to: `${DASHBOARD_ROOT}/catalog`, label: 'الكتالوج', icon: Layers },
-      { to: `${DASHBOARD_ROOT}/inventory`, label: 'المخزون', icon: Warehouse },
+      { to: `${DASHBOARD_ROOT}/quotes`, label: 'عروض الأسعار', icon: FileText, section: 'quotes' },
+      { to: `${DASHBOARD_ROOT}/orders`, label: 'الطلبات', icon: ShoppingCart, section: 'orders' },
+      { to: `${DASHBOARD_ROOT}/products`, label: 'المنتجات', icon: Package, section: 'products' },
+      { to: `${DASHBOARD_ROOT}/catalog`, label: 'الكتالوج', icon: Layers, section: 'catalog' },
+      { to: `${DASHBOARD_ROOT}/inventory`, label: 'المخزون', icon: Warehouse, section: 'inventory' },
     ],
   },
   {
     label: 'التنفيذ',
     items: [
-      { to: `${DASHBOARD_ROOT}/projects`, label: 'مشاريع التركيب', icon: FolderKanban },
-      { to: `${DASHBOARD_ROOT}/team`, label: 'فريق العمل', icon: HardHat },
+      { to: `${DASHBOARD_ROOT}/projects`, label: 'مشاريع التركيب', icon: FolderKanban, section: 'projects' },
+      { to: `${DASHBOARD_ROOT}/team`, label: 'فريق العمل', icon: HardHat, section: 'team' },
     ],
   },
   {
     label: 'الصيانة',
     items: [
-      { to: `${DASHBOARD_ROOT}/maintenance`, label: 'تذاكر الصيانة', icon: Wrench },
-      { to: `${DASHBOARD_ROOT}/warranties`, label: 'الضمانات', icon: ShieldCheck },
+      { to: `${DASHBOARD_ROOT}/maintenance`, label: 'تذاكر الصيانة', icon: Wrench, section: 'maintenance' },
+      { to: `${DASHBOARD_ROOT}/warranties`, label: 'الضمانات', icon: ShieldCheck, section: 'warranties' },
     ],
   },
   {
     label: 'المالية',
     items: [
-      { to: `${DASHBOARD_ROOT}/finance`, label: 'الملخص المالي', icon: Landmark },
-      { to: `${DASHBOARD_ROOT}/expenses`, label: 'المصاريف', icon: Receipt },
+      { to: `${DASHBOARD_ROOT}/finance`, label: 'الملخص المالي', icon: Landmark, section: 'finance' },
+      { to: `${DASHBOARD_ROOT}/expenses`, label: 'المصاريف', icon: Receipt, section: 'expenses' },
     ],
   },
   {
     label: 'التقارير',
     items: [
-      { to: `${DASHBOARD_ROOT}/analytics`, label: 'التحليلات', icon: BarChart3 },
+      { to: `${DASHBOARD_ROOT}/analytics`, label: 'التحليلات', icon: BarChart3, section: 'analytics' },
     ],
   },
   {
     label: 'النظام',
     items: [
-      { to: `${DASHBOARD_ROOT}/settings`, label: 'الإعدادات', icon: Settings },
+      { to: `${DASHBOARD_ROOT}/settings`, label: 'الإعدادات', icon: Settings, section: 'settings' },
+      { to: `${DASHBOARD_ROOT}/exchange-rates`, label: 'أسعار الصرف', icon: Coins, section: 'exchangeRates' },
+      { to: `${DASHBOARD_ROOT}/staff`, label: 'الموظفون والأدوار', icon: UserCog, section: 'staff' },
+      { to: `${DASHBOARD_ROOT}/audit`, label: 'سجل التدقيق', icon: History, section: 'audit' },
     ],
   },
 ]
+
+/** القائمة بعد إخفاء ما لا تسمح به صلاحيات المستخدم (والمجموعات الفارغة) */
+export function visibleNav(permissions: readonly string[]): NavGroup[] {
+  return DASHBOARD_NAV
+    .map(g => ({ ...g, items: g.items.filter(i => canAccess(permissions, SECTION_ACCESS[i.section].access)) }))
+    .filter(g => g.items.length > 0)
+}
 
 export interface Crumb {
   label: string

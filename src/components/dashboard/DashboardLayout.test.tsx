@@ -9,6 +9,9 @@ vi.mock('../../context/AuthContext', () => ({
   useAuth: () => ({
     profile: { id: 'u1', email: 'admin@example.test', full_name: 'مدير التجربة', role: 'admin', created_at: '' },
     isAdmin: true,
+    isStaff: true,
+    accessRole: 'admin',
+    permissions: ['catalog', 'inventory', 'costs', 'crm', 'quotes', 'sales', 'payments', 'expenses', 'projects', 'maintenance', 'settings', 'users', 'audit'],
     signOut: vi.fn(),
   }),
 }))

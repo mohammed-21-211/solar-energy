@@ -66,6 +66,7 @@ vi.mock('../../hooks/useSales', () => ({
   useOrderForQuote: () => ({ order: salesState.linkedOrder, refetch: vi.fn() }),
   useSalesActions: () => ({ isSubmitting: false, createSaleFromQuote }),
 }))
+vi.mock('../../hooks/useExchangeRates', () => ({ useRecentRates: () => [] }))
 vi.mock('react-hot-toast', () => ({ default: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }))
 
 const generateQuotePdf = vi.fn(async () => new Uint8Array([0x25, 0x50, 0x44, 0x46]))

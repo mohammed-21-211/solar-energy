@@ -5,11 +5,13 @@ import Loader from './Loader'
 interface ProtectedRouteProps {
   children: React.ReactNode
   requireAdmin?: boolean
+  /** مالك/مدير أو موظف بدور (لوحة التحكم) */
+  requireStaff?: boolean
 }
 
 // مكوّن حماية المسارات — يمنع الوصول غير المصرح به
-export default function ProtectedRoute({ children, requireAdmin = false }: ProtectedRouteProps) {
-  const { user, isAdmin, isLoading } = useAuth()
+export default function ProtectedRoute({ children, requireAdmin = false, requireStaff = false }: ProtectedRouteProps) {
+  const { user, isAdmin, isStaff, isLoading } = useAuth()
   const location = useLocation()
 
   if (isLoading) return <Loader fullPage text="جاري التحقق..." />
@@ -18,7 +20,7 @@ export default function ProtectedRoute({ children, requireAdmin = false }: Prote
     return <Navigate to="/login" state={{ from: location }} replace />
   }
 
-  if (requireAdmin && !isAdmin) {
+  if ((requireAdmin && !isAdmin) || (requireStaff && !isStaff)) {
     return <Navigate to="/dashboard" replace />
   }
 

@@ -15,7 +15,7 @@ import { SITE_LINKS } from '../config/siteLinks'
 
 
 export default function Navbar() {
-  const { user, profile, isAdmin, signOut } = useAuth()
+  const { user, profile, isStaff, signOut } = useAuth()
   const { totalItems } = useCart()
   const company = useCompany()
   const navigate = useNavigate()
@@ -52,8 +52,8 @@ export default function Navbar() {
   }
 
   const consultUrl = whatsappUrl(company.whatsapp, `مرحباً ${company.name}، أرغب بطلب استشارة لمنظومة طاقة شمسية.`)
-  const accountLink = isAdmin ? '/admin' : '/dashboard'
-  const accountLabel = isAdmin ? 'لوحة التحكم' : 'حسابي'
+  const accountLink = isStaff ? '/admin' : '/dashboard'
+  const accountLabel = isStaff ? 'لوحة التحكم' : 'حسابي'
   const firstName = profile?.full_name?.split(' ')[0] || 'حسابي'
 
   // "الحلول" رابط لقسم داخل الرئيسية — نشط فقط عند وجود الـ hash
@@ -140,7 +140,7 @@ export default function Navbar() {
                     </div>
                     <div className="py-1">
                       <Link role="menuitem" to={accountLink} className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-fg hover:bg-neutral-100">
-                        {isAdmin ? <LayoutDashboard className="w-4 h-4 text-fg-muted" aria-hidden /> : <User className="w-4 h-4 text-fg-muted" aria-hidden />}
+                        {isStaff ? <LayoutDashboard className="w-4 h-4 text-fg-muted" aria-hidden /> : <User className="w-4 h-4 text-fg-muted" aria-hidden />}
                         {accountLabel}
                       </Link>
                       <button role="menuitem" type="button" onClick={handleSignOut} className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-danger-600 hover:bg-danger-50 text-start">

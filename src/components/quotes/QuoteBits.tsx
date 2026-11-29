@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, TrendingUp } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { useCan } from '../../context/AuthContext'
 import { useQuoteActions } from '../../hooks/useQuotes'
 import {
   QUOTE_CURRENCIES, QUOTE_STATUS_META, equivalentTotal, parseDecimal, type QuoteDisplayStatus, type QuoteTotals,
@@ -71,10 +72,17 @@ function Row({ label, value }: { label: string; value: string }) {
 }
 
 /** تكلفة وربح العرض — داخلية للإدارة فقط، لا تدخل ملف PDF إطلاقاً */
+/** يعرض أبناءه لمن يملك صلاحية التكلفة والربح فقط (costs) */
+export function CostOnly({ children }: { children: React.ReactNode }) {
+  return useCan('costs') ? <>{children}</> : null
+}
+
 export function ProfitPanel({ totals, currency }: {
   totals: Pick<QuoteTotals, 'costTotal' | 'profit' | 'margin' | 'uncostedItems'>
   currency: QuoteCurrency
 }) {
+  const canCosts = useCan('costs')
+  if (!canCosts) return null
   return (
     <section aria-label="الربح (داخلي)" className="rounded-xl border border-dashed border-neutral-300 bg-bg p-4">
       <h3 className="flex items-center gap-2 text-sm font-bold text-fg mb-1">

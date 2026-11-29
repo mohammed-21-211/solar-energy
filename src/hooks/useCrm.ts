@@ -24,7 +24,7 @@ type Filter = { column: string; value: string } | undefined
 
 /** قراءة قائمة من جدول CRM لمؤسسة المشروع (مع فلتر اختياري وترتيب) */
 export function useOrgList<T>(
-  table: string, order: { column: string; ascending: boolean }, filter?: Filter, limit?: number, enabled = true,
+  table: string, order: { column: string; ascending: boolean }, filter?: Filter, limit?: number, enabled = true, columns = '*',
 ) {
   const [state, setState] = useState<ListState<T>>({ items: [], isLoading: enabled, error: null, missingTable: false })
   const filterColumn = filter?.column
@@ -40,7 +40,7 @@ export function useOrgList<T>(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let query: any = supabase
       .from(table as 'customers')
-      .select('*')
+      .select(columns)
       .eq('organization_id', ORGANIZATION_ID)
       .order(order.column, { ascending: order.ascending })
     if (filterColumn && filterValue) query = query.eq(filterColumn, filterValue)
@@ -53,7 +53,7 @@ export function useOrgList<T>(
       return
     }
     setState({ items: (data as T[]) ?? [], isLoading: false, error: null, missingTable: false })
-  }, [table, order.column, order.ascending, filterColumn, filterValue, limit, enabled])
+  }, [table, order.column, order.ascending, filterColumn, filterValue, limit, enabled, columns])
 
   useEffect(() => { fetchAll() }, [fetchAll])
 

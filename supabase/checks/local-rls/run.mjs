@@ -1908,6 +1908,368 @@ await allowed('الترقيم تسلسلي بلا تكرار عبر كل الت�
   if (r.n !== r.d || r.n < 8) throw new Error(JSON.stringify(r))
 })
 
+
+// ---------- 6.13) المرحلة 10: الأدوار والتدقيق وأسعار الصرف (الترحيل 12) ----------
+const beforeRoles = await fingerprint()
+const polSnapshot = async () => (await db.query(`
+  SELECT md5(string_agg(tablename||'.'||policyname||'.'||cmd||coalesce(qual,'')||coalesce(with_check,''), '|' ORDER BY tablename, policyname)) m,
+         count(*)::int n FROM pg_policies WHERE schemaname='solar_energy_syria'`)).rows[0]
+const fnSnapshot = async () => (await db.query(`
+  SELECT md5(string_agg(p.oid::regprocedure::text||md5(p.prosrc), '|' ORDER BY p.oid::regprocedure::text)) m
+    FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='solar_energy_syria'
+     AND p.proname IN ('adjust_stock','set_stock','convert_lead_to_customer','save_quote','set_quote_status','create_sale',
+       'create_sale_from_quote','set_order_status','record_payment','void_payment','create_project','set_project_status',
+       'move_project_stage','create_ticket','set_ticket_status','void_warranty')`)).rows[0].m
+const polBefore12 = await polSnapshot()
+const fnBefore12 = await fnSnapshot()
+
+await allowed('الترحيل 12 (الأدوار والتدقيق وأسعار الصرف) يُطبَّق بلا أخطاء',
+  () => db.exec(file('supabase/migrations/20260711000012_roles_audit_fx.sql')))
+const polAfter12 = await polSnapshot()
+const fnAfter12 = await fnSnapshot()
+await allowed('إعادة تطبيق الترحيل 12 (idempotent)',
+  () => db.exec(file('supabase/migrations/20260711000012_roles_audit_fx.sql')))
+ok('إعادة التطبيق لا تغيّر السياسات ولا الدوال', JSON.stringify(await polSnapshot()) === JSON.stringify(polAfter12) && (await fnSnapshot()) === fnAfter12)
+ok('الترحيل 12 لا ينشئ شيئاً خارج schema المشروع', (await fingerprint()) === beforeRoles)
+ok('الترحيل غيّر السياسات والدوال فعلاً', polBefore12.m !== polAfter12.m && fnBefore12 !== fnAfter12)
+
+// لا بقايا لـ is_org_admin إلا حيث المقصود (مدير المؤسسة فقط)
+{
+  const pol = (await db.query(`SELECT tablename, policyname FROM pg_policies WHERE schemaname='solar_energy_syria'
+      AND (coalesce(qual,'') ~ 'is_org_admin' OR coalesce(with_check,'') ~ 'is_org_admin') ORDER BY 1,2`)).rows
+  const okTables = new Set(['company_settings', 'quote_settings', 'staff_roles', 'audit_log', 'exchange_rates'])
+  const stray = pol.filter(p => !okTables.has(p.tablename))
+  ok('كل سياسات الأقسام صارت بالصلاحيات (لا is_org_admin خارج المقصود)', stray.length === 0, JSON.stringify(stray))
+  const qs = pol.filter(p => p.tablename === 'quote_settings').map(p => p.policyname).sort()
+  ok('افتراضيات العروض: الكتابة تبقى لمدير المؤسسة والقراءة بصلاحية العروض', qs.length === 3 && qs.every(n => /_(i|u|d)$/.test(n)), JSON.stringify(qs))
+  const fns = (await db.query(`SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+      WHERE n.nspname='solar_energy_syria' AND p.prosrc ~ 'is_org_admin' ORDER BY 1`)).rows.map(r => r.proname)
+  const okFns = new Set(['has_permission', 'is_staff', 'my_access', 'find_user_by_email', 'list_staff', 'set_staff_role',
+    'can_manage_branding', 'is_org_admin'])
+  const strayFns = fns.filter(f => !okFns.has(f))
+  ok('كل دوال الأقسام صارت بالصلاحيات (لا is_org_admin خارج المقصود)', strayFns.length === 0, JSON.stringify(strayFns))
+}
+
+// — مصفوفة الصلاحيات —
+const permsOf = async role => (await db.query(`SELECT ${S}.role_permissions($1) p`, [role])).rows[0].p
+{
+  const mgr = await permsOf('manager'), sal = await permsOf('sales'), acc = await permsOf('accountant'),
+        tec = await permsOf('technician'), vw = await permsOf('viewer'), none = await permsOf('hacker')
+  ok('المدير: كل الأقسام التشغيلية بما فيها التكلفة، دون الإعدادات والأدوار والتدقيق',
+    ['catalog','inventory','costs','crm','quotes','sales','payments','expenses','projects','maintenance'].every(x => mgr.includes(x))
+    && !['settings','users','audit'].some(x => mgr.includes(x)))
+  ok('المبيعات: لا تكلفة ولا مدفوعات ولا مصاريف', !sal.includes('costs') && !sal.includes('payments') && !sal.includes('expenses') && sal.includes('sales') && sal.includes('quotes'))
+  ok('المحاسب: مدفوعات ومصاريف وتكلفة، بلا كتابة في العملاء والعروض', acc.includes('payments') && acc.includes('expenses') && acc.includes('costs') && !acc.includes('crm') && !acc.includes('quotes'))
+  ok('الفني: الصيانة فقط كتابةً', tec.includes('maintenance') && !tec.includes('sales') && !tec.includes('costs') && !tec.includes('projects'))
+  ok('المشاهد: قراءة فقط (كل صلاحياته _read) وبلا تكلفة', vw.every(x => x.endsWith('_read')) && !vw.includes('costs'))
+  ok('دور مجهول = بلا صلاحيات', none.length === 0)
+  const all = (await db.query(`SELECT ${S}.all_permissions() p`)).rows[0].p
+  ok('المالك/المدير يملك الإعدادات والأدوار والتدقيق', ['settings', 'users', 'audit'].every(x => all.includes(x)))
+}
+
+// — موظفون —
+const MGR = 'eeeeeee1-0000-0000-0000-000000000001', SAL = 'eeeeeee2-0000-0000-0000-000000000002',
+      ACC = 'eeeeeee3-0000-0000-0000-000000000003', TEC = 'eeeeeee4-0000-0000-0000-000000000004',
+      VWR = 'eeeeeee5-0000-0000-0000-000000000005', OTHER_STAFF = 'eeeeeee6-0000-0000-0000-000000000006'
+await db.query(`INSERT INTO public.profiles(id,email,full_name) VALUES
+  ($1,'mgr@x.co','مدير التشغيل'),($2,'sal@x.co','بائع'),($3,'acc@x.co','محاسب'),($4,'tec@x.co','فني'),($5,'vwr@x.co','مشاهد'),($6,'os@x.co','موظف آخر')`,
+  [MGR, SAL, ACC, TEC, VWR, OTHER_STAFF])
+const setRole = (uid, org, user, role) => rpc(uid, `SELECT ${S}.set_staff_role($1,$2,$3)`, [org, user, role])
+const myAccess = (uid, org = ORG) => rpc(uid, `SELECT ${S}.my_access($1) a`, [org]).then(r => r.rows[0].a)
+
+await expectErr('غير المدير لا يعيّن دوراً', () => setRole(CUSTOMER, ORG, SAL, 'sales'), /NOT_AUTHORIZED/)
+await expectErr('مدير مؤسسة أخرى لا يعيّن دوراً في مؤسستنا', () => setRole(OTHER_ADMIN, ORG, SAL, 'sales'), /NOT_AUTHORIZED/)
+await expectErr('دور غير معروف مرفوض', () => setRole(ADMIN, ORG, SAL, 'superuser'), /INVALID_ROLE|violates/)
+await expectErr('مستخدم غير موجود مرفوض', () => setRole(ADMIN, ORG, '99999999-9999-9999-9999-999999999999', 'sales'), /USER_NOT_FOUND/)
+await expectErr('لا دور موظف لمالك/مدير المؤسسة', () => setRole(ADMIN, ORG, ADMIN, 'viewer'), /USER_IS_ADMIN/)
+await allowed('المدير يعيّن الأدوار الخمسة', async () => {
+  await setRole(ADMIN, ORG, MGR, 'manager'); await setRole(ADMIN, ORG, SAL, 'sales'); await setRole(ADMIN, ORG, ACC, 'accountant')
+  await setRole(ADMIN, ORG, TEC, 'technician'); await setRole(ADMIN, ORG, VWR, 'viewer')
+  await setRole(OTHER_ADMIN, OTHER_ORG, OTHER_STAFF, 'manager')
+})
+await allowed('تغيير الدور يحدّث نفس الصف (لا تكرار)', async () => {
+  await setRole(ADMIN, ORG, VWR, 'sales'); await setRole(ADMIN, ORG, VWR, 'viewer')
+  const n = (await db.query(`SELECT count(*)::int c FROM ${S}.staff_roles WHERE organization_id=$1 AND user_id=$2`, [ORG, VWR])).rows[0].c
+  if (n !== 1) throw new Error(n)
+})
+await denied('لا كتابة مباشرة على staff_roles (حتى للمدير)', () => rpc(ADMIN, `INSERT INTO ${S}.staff_roles(organization_id,user_id,role) VALUES ($1,$2,'viewer')`, [ORG, CUSTOMER]))
+await denied('لا تعديل مباشر لدور (تصعيد ذاتي)', () => rpc(SAL, `UPDATE ${S}.staff_roles SET role='manager' WHERE user_id=$1`, [SAL]))
+await denied('الزائر لا يقرأ staff_roles', () => asRole('anon', null, () => db.query(`SELECT * FROM ${S}.staff_roles`)))
+{
+  const own = (await rpc(SAL, `SELECT user_id FROM ${S}.staff_roles`)).rows
+  ok('الموظف يرى صفّه فقط في staff_roles', own.length === 1 && own[0].user_id === SAL, JSON.stringify(own))
+  ok('المدير يرى كل موظفي مؤسسته', (await rpc(ADMIN, `SELECT user_id FROM ${S}.staff_roles`)).rows.length === 5)
+  ok('مدير مؤسسة أخرى لا يرى موظفينا', (await rpc(OTHER_ADMIN, `SELECT user_id FROM ${S}.staff_roles WHERE organization_id=$1`, [ORG])).rows.length === 0)
+  const ls = (await rpc(ADMIN, `SELECT * FROM ${S}.list_staff($1)`, [ORG])).rows
+  ok('list_staff تُرجع الاسم والبريد والدور', ls.length === 5 && ls.some(r => r.email === 'sal@x.co' && r.role === 'sales' && r.full_name === 'بائع'))
+  await expectErr('list_staff لغير المدير مرفوضة', () => rpc(SAL, `SELECT * FROM ${S}.list_staff($1)`, [ORG]), /NOT_AUTHORIZED/)
+  const f = (await rpc(ADMIN, `SELECT * FROM ${S}.find_user_by_email($1,' SAL@x.co ')`, [ORG])).rows
+  ok('البحث بالبريد: تطابق تام بلا حساسية لحالة الأحرف', f.length === 1 && f[0].id === SAL)
+  ok('البحث الجزئي لا يُرجع شيئاً (لا قوائم)', (await rpc(ADMIN, `SELECT * FROM ${S}.find_user_by_email($1,'sal')`, [ORG])).rows.length === 0)
+  ok('البحث ببريد فارغ لا يُرجع شيئاً', (await rpc(ADMIN, `SELECT * FROM ${S}.find_user_by_email($1,'')`, [ORG])).rows.length === 0)
+  await expectErr('البحث بالبريد لغير المدير مرفوض', () => rpc(SAL, `SELECT * FROM ${S}.find_user_by_email($1,'acc@x.co')`, [ORG]), /NOT_AUTHORIZED/)
+  await expectErr('البحث بالبريد من مدير مؤسسة أخرى مرفوض', () => rpc(OTHER_ADMIN, `SELECT * FROM ${S}.find_user_by_email($1,'acc@x.co')`, [ORG]), /NOT_AUTHORIZED/)
+
+  const aa = await myAccess(ADMIN), as = await myAccess(SAL), ac = await myAccess(CUSTOMER), ao = await myAccess(SAL, OTHER_ORG)
+  ok('my_access للمدير: admin بكل الصلاحيات', aa.is_admin === true && aa.role === 'admin' && aa.permissions.includes('audit'))
+  ok('my_access للبائع: دوره وصلاحياته بلا صلاحيات الإدارة', as.is_admin === false && as.role === 'sales' && as.permissions.includes('sales') && !as.permissions.includes('settings'))
+  ok('my_access للعميل: بلا دور ولا صلاحيات', ac.role === null && ac.permissions.length === 0)
+  ok('موظفنا بلا أي صلاحية في مؤسسة أخرى', ao.role === null && ao.permissions.length === 0)
+  await denied('الزائر لا يستدعي my_access (التنفيذ مسحوب منه)', () => asRole('anon', null, () => db.query(`SELECT ${S}.my_access($1) a`, [ORG])))
+}
+
+// — فرض الصلاحيات في RLS والدوال —
+const sees = async (uid, table, where = 'TRUE') => (await rpc(uid, `SELECT count(*)::int c FROM ${S}.${table} WHERE ${where}`)).rows[0].c
+const hasCust = (uid, name) => rpc(uid, `INSERT INTO ${S}.customers(organization_id,name,phone) VALUES ($1,$2,'0911') RETURNING id`, [ORG, name])
+const mkExpense = uid => rpc(uid, `INSERT INTO ${S}.expenses(organization_id,category,description,amount,currency) VALUES ($1,'fuel','اختبار صلاحيات',1000,'SYP') RETURNING id`, [ORG])
+const mkProd = uid => rpc(uid, `INSERT INTO ${S}.products(organization_id,name,price,category) VALUES ($1,'منتج صلاحيات',10,'accessory') RETURNING id`, [ORG])
+const mkProj = uid => mkProject(uid, ORG, { name: 'مشروع صلاحيات', customer_id: PCUST })
+
+// المبيعات
+await allowed('البائع ينشئ عميلاً', () => hasCust(SAL, 'عميل البائع'))
+await allowed('البائع ينشئ أمر بيع', () => createSale(SAL, ORG, { recipient_name: 'زبون', recipient_phone: '0911', recipient_address: 'دمشق', currency: 'SYP', items: [{ name: 'خدمة', quantity: 1, unit_price: 1000 }] }))
+await expectErr('البائع لا يسجّل دفعة', () => pay(SAL, SALE1, 1000), /NOT_AUTHORIZED/)
+await denied('البائع لا يسجّل مصروفاً', () => mkExpense(SAL))
+await denied('البائع لا يضيف منتجاً', () => mkProd(SAL))
+await expectErr('البائع لا يعدّل المخزون', () => rpc(SAL, `SELECT ${S}.adjust_stock($1, 1, 'purchase')`, [P1]), /NOT_AUTHORIZED/)
+await expectErr('البائع لا ينشئ مشروعاً', () => mkProj(SAL), /NOT_AUTHORIZED/)
+await expectErr('البائع لا ينشئ تذكرة', () => mkTicket(SAL, ORG, { title: 'س', customer_id: PCUST }), /NOT_AUTHORIZED/)
+ok('البائع لا يرى المصاريف ولا الدفعات', (await sees(SAL, 'expenses')) === 0 && (await sees(SAL, 'payments')) === 0)
+ok('البائع لا يرى الموردين ولا أسعار الشراء ولا ربح الطلبات',
+  (await sees(SAL, 'suppliers')) === 0 && (await sees(SAL, 'product_costs')) === 0 && (await sees(SAL, 'order_item_costs')) === 0 && (await sees(SAL, 'order_financials')) === 0)
+ok('البائع يرى العملاء والطلبات', (await sees(SAL, 'customers')) >= 1 && (await sees(SAL, 'orders')) >= 1)
+ok('البائع يقرأ المشاريع والتذاكر (قراءة فقط)', (await sees(SAL, 'projects')) >= 1 && (await sees(SAL, 'maintenance_tickets')) >= 1)
+ok('البائع لا يعدّل إعدادات الشركة (0 صفوف)', (await rpc(SAL, `UPDATE ${S}.company_settings SET name='اختراق' WHERE organization_id=$1`, [ORG])).affectedRows === 0)
+await denied('البائع لا يعدّل افتراضيات العروض', () => rpc(SAL, `INSERT INTO ${S}.quote_settings(organization_id,number_prefix) VALUES ($1,'ZZ') ON CONFLICT (organization_id) DO UPDATE SET number_prefix='ZZ'`, [ORG]))
+ok('البائع لا يرى سجل التدقيق', (await sees(SAL, 'audit_log')) === 0)
+
+// المحاسب
+await allowed('المحاسب يسجّل دفعة', () => pay(ACC, SALE1, 1000))
+await allowed('المحاسب يسجّل مصروفاً', () => mkExpense(ACC))
+await denied('المحاسب لا ينشئ عميلاً', () => hasCust(ACC, 'س'))
+await expectErr('المحاسب لا ينشئ أمر بيع', () => createSale(ACC, ORG, { recipient_name: 'س', currency: 'SYP', items: [{ name: 'خ', quantity: 1, unit_price: 1 }] }), /NOT_AUTHORIZED/)
+await expectErr('المحاسب لا يحفظ عرضاً', () => saveQuote(ACC, ORG, null, { recipient_name: 'س', currency: 'SYP', items: [quoteItem()] }), /NOT_AUTHORIZED/)
+ok('المحاسب يرى ربح الطلبات والمصاريف والدفعات والعملاء (قراءة)',
+  (await sees(ACC, 'order_financials')) >= 1 && (await sees(ACC, 'expenses')) >= 1 && (await sees(ACC, 'payments')) >= 1 && (await sees(ACC, 'customers')) >= 1)
+ok('المحاسب لا يرى المشاريع ولا التذاكر', (await sees(ACC, 'projects')) === 0 && (await sees(ACC, 'maintenance_tickets')) === 0)
+
+// الفني
+await allowed('الفني ينشئ تذكرة', () => mkTicket(TEC, ORG, { title: 'تذكرة الفني', customer_id: PCUST }))
+await expectErr('الفني لا ينشئ مشروعاً', () => mkProj(TEC), /NOT_AUTHORIZED/)
+await denied('الفني لا ينشئ عميلاً', () => hasCust(TEC, 'س'))
+ok('الفني يقرأ المشاريع والعملاء، ولا يرى الطلبات ولا المالية',
+  (await sees(TEC, 'projects')) >= 1 && (await sees(TEC, 'customers')) >= 1 && (await sees(TEC, 'orders')) === 0 && (await sees(TEC, 'expenses')) === 0 && (await sees(TEC, 'quotes')) === 0)
+
+// المشاهد
+await denied('المشاهد لا ينشئ عميلاً', () => hasCust(VWR, 'س'))
+await expectErr('المشاهد لا ينشئ أمر بيع', () => createSale(VWR, ORG, { recipient_name: 'س', currency: 'SYP', items: [{ name: 'خ', quantity: 1, unit_price: 1 }] }), /NOT_AUTHORIZED/)
+await expectErr('المشاهد لا يسجّل دفعة', () => pay(VWR, SALE1, 1), /NOT_AUTHORIZED/)
+await expectErr('المشاهد لا ينشئ تذكرة', () => mkTicket(VWR, ORG, { title: 'س' }), /NOT_AUTHORIZED/)
+await denied('المشاهد لا يضيف منتجاً', () => mkProd(VWR))
+ok('المشاهد يقرأ العملاء والطلبات والعروض والمشاريع والتذاكر، ولا يرى المال ولا التكلفة',
+  (await sees(VWR, 'customers')) >= 1 && (await sees(VWR, 'orders')) >= 1 && (await sees(VWR, 'quotes')) >= 1 && (await sees(VWR, 'projects')) >= 1
+  && (await sees(VWR, 'maintenance_tickets')) >= 1 && (await sees(VWR, 'payments')) === 0 && (await sees(VWR, 'expenses')) === 0 && (await sees(VWR, 'order_financials')) === 0)
+
+// المدير التشغيلي
+await allowed('مدير التشغيل: منتج ومخزون ومصروف ومشروع وتذكرة وعميل', async () => {
+  const p = (await mkProd(MGR)).rows[0].id
+  await rpc(MGR, `SELECT ${S}.adjust_stock($1, 5, 'purchase')`, [p])
+  await mkExpense(MGR); await mkProj(MGR); await mkTicket(MGR, ORG, { title: 'تذكرة المدير', customer_id: PCUST }); await hasCust(MGR, 'عميل المدير')
+})
+await allowed('مدير التشغيل يرى التكلفة والربح', async () => {
+  if ((await sees(MGR, 'order_financials')) < 1 || (await sees(MGR, 'product_costs')) < 0) throw new Error('x')
+})
+ok('مدير التشغيل لا يعدّل إعدادات الشركة (0 صفوف)', (await rpc(MGR, `UPDATE ${S}.company_settings SET name='اختراق' WHERE organization_id=$1`, [ORG])).affectedRows === 0)
+await expectErr('مدير التشغيل لا يعيّن أدواراً', () => setRole(MGR, ORG, VWR, 'manager'), /NOT_AUTHORIZED/)
+ok('مدير التشغيل لا يرى سجل التدقيق', (await sees(MGR, 'audit_log')) === 0)
+
+// عميل مسجّل وموظف مؤسسة أخرى
+ok('العميل لا يرى شيئاً من الأقسام', (await sees(CUSTOMER, 'customers')) === 0 && (await sees(CUSTOMER, 'payments')) === 0 && (await sees(CUSTOMER, 'quotes')) === 0 && (await sees(CUSTOMER, 'projects')) === 0)
+await expectErr('العميل لا ينشئ أمر بيع', () => createSale(CUSTOMER, ORG, { recipient_name: 'س', currency: 'SYP', items: [{ name: 'خ', quantity: 1, unit_price: 1 }] }), /NOT_AUTHORIZED/)
+ok('مدير مؤسسة أخرى وموظفها لا يرون بياناتنا',
+  (await sees(OTHER_ADMIN, 'customers', `organization_id='${ORG}'`)) === 0 && (await sees(OTHER_STAFF, 'customers', `organization_id='${ORG}'`)) === 0
+  && (await sees(OTHER_STAFF, 'orders', `organization_id='${ORG}'`)) === 0)
+await expectErr('موظف مؤسسة أخرى لا ينشئ في مؤسستنا', () => createSale(OTHER_STAFF, ORG, { recipient_name: 'س', currency: 'SYP', items: [{ name: 'خ', quantity: 1, unit_price: 1 }] }), /NOT_AUTHORIZED/)
+await denied('موظفنا لا يُنشئ سجلات باسم مؤسسة أخرى', () => rpc(MGR, `INSERT INTO ${S}.customers(organization_id,name,phone) VALUES ($1,'س','1')`, [OTHER_ORG]))
+await denied('الزائر لا يقرأ العملاء', () => asRole('anon', null, () => db.query(`SELECT * FROM ${S}.customers`)))
+
+// المالك/المدير: لا انحدار
+await allowed('المالك/المدير ما زال يعمل بكل شيء (بيع، دفعة، مخزون، تذكرة، مشروع)', async () => {
+  const id = (await createSale(ADMIN, ORG, { recipient_name: 'زبون', currency: 'SYP', items: [{ name: 'خدمة', quantity: 1, unit_price: 5000 }] })).rows[0].id
+  await pay(ADMIN, id, 5000)
+  await rpc(ADMIN, `SELECT ${S}.adjust_stock($1, 1, 'purchase')`, [P1])
+  await mkTicket(ADMIN, ORG, { title: 'تذكرة مدير', customer_id: PCUST }); await mkProj(ADMIN)
+})
+ok('المدير يرى كل أقسام ربح وتكلفة', (await sees(ADMIN, 'order_financials')) >= 1 && (await sees(ADMIN, 'suppliers')) >= 0)
+
+// — خصوصية التكلفة في العروض —
+let QC1, QC2
+await allowed('المدير يحفظ عرضاً بتكلفة', async () => {
+  QC1 = (await saveQuote(ADMIN, ORG, null, { recipient_name: 'عميل', currency: 'SYP', items: [quoteItem({ unit_cost: 600000, cost_currency: 'SYP' })] })).rows[0].id
+})
+await denied('البائع لا يقرأ cost_total مباشرة', () => rpc(SAL, `SELECT cost_total FROM ${S}.quotes WHERE id=$1`, [QC1]))
+await denied('البائع لا يقرأ uncosted_items مباشرة', () => rpc(SAL, `SELECT uncosted_items FROM ${S}.quotes WHERE id=$1`, [QC1]))
+await denied('البائع لا يقرأ unit_cost للبنود', () => rpc(SAL, `SELECT unit_cost FROM ${S}.quote_items WHERE quote_id=$1`, [QC1]))
+await denied('SELECT * على العروض مرفوض (يتضمن أعمدة التكلفة) حتى للمدير', () => rpc(ADMIN, `SELECT * FROM ${S}.quotes WHERE id=$1`, [QC1]))
+await allowed('البائع يقرأ الأعمدة العادية للعرض وبنوده', async () => {
+  const q = (await rpc(SAL, `SELECT id, total, status FROM ${S}.quotes WHERE id=$1`, [QC1])).rows
+  const i = (await rpc(SAL, `SELECT id, name, unit_price FROM ${S}.quote_items WHERE quote_id=$1`, [QC1])).rows
+  if (q.length !== 1 || i.length !== 1) throw new Error('لا صفوف')
+})
+await expectErr('البائع لا يستدعي get_quote_costs', () => rpc(SAL, `SELECT ${S}.get_quote_costs($1)`, [QC1]), /NOT_AUTHORIZED/)
+await expectErr('المشاهد لا يستدعي get_quote_costs', () => rpc(VWR, `SELECT ${S}.get_quote_costs($1)`, [QC1]), /NOT_AUTHORIZED/)
+await expectErr('مدير مؤسسة أخرى لا يستدعي get_quote_costs', () => rpc(OTHER_ADMIN, `SELECT ${S}.get_quote_costs($1)`, [QC1]), /NOT_AUTHORIZED/)
+await allowed('المدير والمحاسب ومدير التشغيل يقرؤون التكلفة عبر get_quote_costs', async () => {
+  for (const u of [ADMIN, ACC, MGR]) {
+    const c = (await rpc(u, `SELECT ${S}.get_quote_costs($1) c`, [QC1])).rows[0].c
+    if (Number(c.cost_total) !== 1200000 || c.uncosted_items !== 0 || c.items.length !== 1 || Number(c.items[0].unit_cost) !== 600000) throw new Error(JSON.stringify(c))
+  }
+})
+await expectErr('عرض غير موجود', () => rpc(ADMIN, `SELECT ${S}.get_quote_costs('99999999-9999-9999-9999-999999999999')`), /QUOTE_NOT_FOUND/)
+await allowed('البائع يحفظ عرضاً مع تكلفة في الطلب: تُتجاهل (بند بلا منتج = بلا تكلفة)', async () => {
+  QC2 = (await saveQuote(SAL, ORG, null, { recipient_name: 'عميل البائع', currency: 'SYP', items: [quoteItem({ unit_cost: 1, cost_currency: 'SYP' })] })).rows[0].id
+  const c = (await rpc(ADMIN, `SELECT ${S}.get_quote_costs($1) c`, [QC2])).rows[0].c
+  if (c.cost_total !== null || c.uncosted_items !== 1) throw new Error(JSON.stringify(c))
+})
+await allowed('البائع يحفظ بنداً من منتج: التكلفة من product_costs لا من الطلب', async () => {
+  await db.query(`INSERT INTO ${S}.product_costs(product_id,organization_id,purchase_price,cost_currency) VALUES ($1,$2,700000,'SYP')
+                  ON CONFLICT (product_id) DO UPDATE SET purchase_price=700000, cost_currency='SYP'`, [P1, ORG])
+  const id = (await saveQuote(SAL, ORG, null, { recipient_name: 'عميل', currency: 'SYP', items: [quoteItem({ product_id: P1, unit_cost: 1 })] })).rows[0].id
+  const c = (await rpc(ADMIN, `SELECT ${S}.get_quote_costs($1) c`, [id])).rows[0].c
+  if (Number(c.cost_total) !== 1400000) throw new Error(JSON.stringify(c))
+})
+await allowed('تعديل البائع لمسودة المدير يُعيد التكلفة من الكتالوج لا يمسحها', async () => {
+  await saveQuote(SAL, ORG, QC1, { recipient_name: 'عميل', currency: 'SYP', items: [quoteItem({ product_id: P1 })] })
+  const c = (await rpc(ADMIN, `SELECT ${S}.get_quote_costs($1) c`, [QC1])).rows[0].c
+  if (Number(c.cost_total) !== 1400000) throw new Error(JSON.stringify(c))
+})
+await allowed('المدير يحفظ بتكلفة يدوية كما كان (لا انحدار)', async () => {
+  await saveQuote(ADMIN, ORG, QC1, { recipient_name: 'عميل', currency: 'SYP', items: [quoteItem({ unit_cost: 650000, cost_currency: 'SYP' })] })
+  const c = (await rpc(ADMIN, `SELECT ${S}.get_quote_costs($1) c`, [QC1])).rows[0].c
+  if (Number(c.cost_total) !== 1300000) throw new Error(JSON.stringify(c))
+})
+await allowed('إنشاء أمر بيع من عرض بتكلفة ما زال يعمل (الدالة تقرأ الأعمدة بصلاحية المالك)', async () => {
+  await rpc(ADMIN, `SELECT ${S}.set_quote_status($1,'sent')`, [QC1])
+  await rpc(ADMIN, `SELECT ${S}.set_quote_status($1,'accepted')`, [QC1])
+  const id = (await rpc(SAL, `SELECT ${S}.create_sale_from_quote($1) id`, [QC1])).rows[0].id
+  const f = (await rpc(ADMIN, `SELECT cost_total FROM ${S}.order_financials WHERE order_id=$1`, [id])).rows[0]
+  if (Number(f.cost_total) !== 1300000) throw new Error(JSON.stringify(f))
+})
+
+// — سجل التدقيق —
+const audit = (where = 'TRUE', params = []) => db.query(`SELECT * FROM ${S}.audit_log WHERE ${where} ORDER BY id`, params).then(r => r.rows)
+await allowed('تعديل إعدادات الشركة يُسجَّل بالأعمدة المتغيّرة فقط، بمنفّذه واسمه', async () => {
+  await db.query(`DELETE FROM ${S}.company_settings`)
+  await rpc(ADMIN, `INSERT INTO ${S}.company_settings(organization_id,name) VALUES ($1,'شمس')`, [ORG])
+  await rpc(ADMIN, `UPDATE ${S}.company_settings SET name='شمس الشام', phone='0944' WHERE organization_id=$1`, [ORG])
+  const rows = await audit(`table_name='company_settings' AND action='update'`)
+  const r = rows.at(-1)
+  if (!r || r.changed_columns.join() !== 'name,phone' || r.old_data.name !== 'شمس' || r.new_data.name !== 'شمس الشام'
+      || r.actor_id !== ADMIN || r.actor_name !== 'المدير' || 'updated_at' in r.new_data) throw new Error(JSON.stringify(r))
+})
+await allowed('تحديث بلا تغيير فعلي لا يُسجَّل', async () => {
+  const before = (await audit()).length
+  await rpc(ADMIN, `UPDATE ${S}.company_settings SET name='شمس الشام' WHERE organization_id=$1`, [ORG])
+  if ((await audit()).length !== before) throw new Error('سُجّل تحديث فارغ')
+})
+await allowed('إدراج وحذف المصروف يُسجَّلان', async () => {
+  const id = (await mkExpense(ACC)).rows[0].id
+  await rpc(ADMIN, `DELETE FROM ${S}.expenses WHERE id=$1`, [id])
+  const rows = await audit(`table_name='expenses' AND record_id=$1`, [id])
+  if (rows.map(r => r.action).join() !== 'insert,delete' || rows[0].actor_id !== ACC || rows[1].old_data.description !== 'اختبار صلاحيات') throw new Error(JSON.stringify(rows.map(r => r.action)))
+})
+await allowed('الدفعة والطلب والمنتج يُسجَّلون', async () => {
+  const n = async t => (await audit(`table_name=$1`, [t])).length
+  if ((await n('payments')) < 1 || (await n('orders')) < 1 || (await n('products')) < 1) throw new Error('ناقص')
+})
+await allowed('تغيير المخزون لا يُغرق السجل (stock_quantity مُتجاهَل في products)', async () => {
+  const before = (await audit(`table_name='products' AND action='update'`)).length
+  await rpc(ADMIN, `SELECT ${S}.adjust_stock($1, 1, 'purchase')`, [P1])
+  const after = await audit(`table_name='products' AND action='update'`)
+  if (after.length !== before) throw new Error('سُجّل تغيير المخزون')
+})
+await allowed('تغيير الأدوار يُسجَّل', async () => {
+  const rows = await audit(`table_name='staff_roles' AND record_id=$1`, [VWR])
+  if (rows.length < 2 || rows.at(-1).action !== 'update' || rows.at(-1).new_data.role !== 'viewer') throw new Error(JSON.stringify(rows.map(r => [r.action, r.new_data])))
+})
+await allowed('إزالة دور تُسجَّل حذفاً', async () => {
+  await setRole(ADMIN, ORG, VWR, null)
+  const r = (await audit(`table_name='staff_roles' AND record_id=$1 AND action='delete'`, [VWR]))[0]
+  if (!r || r.old_data.role !== 'viewer') throw new Error('لم تُسجَّل')
+  await setRole(ADMIN, ORG, VWR, 'viewer')
+})
+ok('المدير يقرأ سجل التدقيق', (await sees(ADMIN, 'audit_log')) > 10)
+ok('الموظفون لا يقرؤون السجل (مدير تشغيل، محاسب، بائع، عميل)', (await sees(MGR, 'audit_log')) === 0 && (await sees(ACC, 'audit_log')) === 0 && (await sees(SAL, 'audit_log')) === 0 && (await sees(CUSTOMER, 'audit_log')) === 0)
+ok('مدير مؤسسة أخرى لا يقرأ سجلنا', (await sees(OTHER_ADMIN, 'audit_log', `organization_id='${ORG}'`)) === 0)
+await denied('الزائر لا يقرأ السجل', () => asRole('anon', null, () => db.query(`SELECT * FROM ${S}.audit_log`)))
+await denied('لا إدراج في السجل حتى للمدير', () => rpc(ADMIN, `INSERT INTO ${S}.audit_log(organization_id,action,table_name) VALUES ($1,'insert','x')`, [ORG]))
+await denied('لا تعديل في السجل', () => rpc(ADMIN, `UPDATE ${S}.audit_log SET actor_name='مزوَّر'`))
+await denied('لا حذف من السجل', () => rpc(ADMIN, `DELETE FROM ${S}.audit_log`))
+await denied('لا تفريغ للسجل', () => rpc(ADMIN, `TRUNCATE ${S}.audit_log`))
+await denied('دالة audit_row لا تُستدعى مباشرة', () => rpc(ADMIN, `SELECT ${S}.audit_row()`))
+await rejected('إجراء غير صالح في السجل مرفوض (قيد)', () => db.query(`INSERT INTO ${S}.audit_log(organization_id,action,table_name) VALUES ($1,'drop','x')`, [ORG]))
+
+// — أسعار الصرف التاريخية —
+let FX1
+await allowed('المدير يضيف سعر صرف بتاريخ', async () => {
+  FX1 = (await rpc(ADMIN, `INSERT INTO ${S}.exchange_rates(organization_id,effective_on,syp_per_usd,note) VALUES ($1,'2026-11-01',14500,'مصرف') RETURNING id`, [ORG])).rows[0].id
+  await rpc(ADMIN, `INSERT INTO ${S}.exchange_rates(organization_id,effective_on,syp_per_usd) VALUES ($1,'2026-11-20',15200)`, [ORG])
+})
+await rejected('سعران في اليوم نفسه مرفوضان (فرادة)', () => rpc(ADMIN, `INSERT INTO ${S}.exchange_rates(organization_id,effective_on,syp_per_usd) VALUES ($1,'2026-11-01',1)`, [ORG]))
+await rejected('سعر صفر مرفوض', () => rpc(ADMIN, `INSERT INTO ${S}.exchange_rates(organization_id,effective_on,syp_per_usd) VALUES ($1,'2026-11-02',0)`, [ORG]))
+await rejected('سعر سالب مرفوض', () => rpc(ADMIN, `INSERT INTO ${S}.exchange_rates(organization_id,effective_on,syp_per_usd) VALUES ($1,'2026-11-03',-5)`, [ORG]))
+await allowed('المدير يعدّل ويحذف سعراً', async () => {
+  await rpc(ADMIN, `UPDATE ${S}.exchange_rates SET syp_per_usd=14600 WHERE id=$1`, [FX1])
+  const t = (await rpc(ADMIN, `INSERT INTO ${S}.exchange_rates(organization_id,effective_on,syp_per_usd) VALUES ($1,'2026-11-05',14700) RETURNING id`, [ORG])).rows[0].id
+  const r = await rpc(ADMIN, `DELETE FROM ${S}.exchange_rates WHERE id=$1`, [t])
+  if (r.affectedRows !== 1) throw new Error('لم يُحذف')
+})
+for (const [who, uid] of [['البائع', SAL], ['المحاسب', ACC], ['مدير التشغيل', MGR], ['المشاهد', VWR], ['الفني', TEC]]) {
+  ok(`${who} يقرأ أسعار الصرف`, (await sees(uid, 'exchange_rates')) === 2)
+  await denied(`${who} لا يكتب سعر صرف`, () => rpc(uid, `INSERT INTO ${S}.exchange_rates(organization_id,effective_on,syp_per_usd) VALUES ($1,'2026-12-01',1)`, [ORG]))
+}
+ok('العميل لا يقرأ أسعار الصرف', (await sees(CUSTOMER, 'exchange_rates')) === 0)
+ok('مدير مؤسسة أخرى لا يقرأ أسعارنا', (await sees(OTHER_ADMIN, 'exchange_rates', `organization_id='${ORG}'`)) === 0)
+await denied('مدير مؤسسة أخرى لا يكتب أسعاراً باسمنا', () => rpc(OTHER_ADMIN, `INSERT INTO ${S}.exchange_rates(organization_id,effective_on,syp_per_usd) VALUES ($1,'2026-12-02',1)`, [ORG]))
+await denied('الزائر لا يقرأ أسعار الصرف', () => asRole('anon', null, () => db.query(`SELECT * FROM ${S}.exchange_rates`)))
+await allowed('تعديل سعر الصرف يُسجَّل في التدقيق', async () => {
+  const r = (await audit(`table_name='exchange_rates' AND action='update'`)).at(-1)
+  if (!r || Number(r.new_data.syp_per_usd) !== 14600) throw new Error(JSON.stringify(r))
+})
+
+// — rbac_original لا يُكشف —
+await denied('rbac_original غير مقروءة من API', () => rpc(ADMIN, `SELECT * FROM ${S}.rbac_original`))
+await db.query(`DELETE FROM ${S}.exchange_rates`)
+
+// — تراجع الترحيل 12 —
+await allowed('سكربت تراجع الترحيل 12 يعمل', () => db.exec(file('supabase/rollback/20260711_roles_audit_fx_down.sql')))
+{
+  const polRolled = await polSnapshot()
+  ok('التراجع يعيد السياسات حرفياً كما كانت', polRolled.m === polBefore12.m && polRolled.n === polBefore12.n, `${polRolled.n} vs ${polBefore12.n}`)
+  ok('التراجع يعيد الدوال حرفياً كما كانت', (await fnSnapshot()) === fnBefore12)
+  const r = (await db.query(`
+    SELECT (SELECT count(*)::int FROM information_schema.tables WHERE table_schema='solar_energy_syria'
+              AND table_name IN ('staff_roles','audit_log','exchange_rates','rbac_original')) AS tables,
+           (SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='solar_energy_syria'
+              AND p.proname IN ('has_permission','can_read','is_staff','my_access','role_permissions','all_permissions','audit_row',
+                                'find_user_by_email','list_staff','set_staff_role','get_quote_costs')) AS funcs,
+           (SELECT count(*)::int FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace
+              WHERE n.nspname='solar_energy_syria' AND t.tgname='audit_row_trg') AS triggers,
+           (SELECT count(*)::int FROM ${S}.quotes) AS quotes_left`)).rows[0]
+  ok('التراجع يحذف جداول ودوال وTriggers المرحلة 10 ويُبقي العروض', r.tables === 0 && r.funcs === 0 && r.triggers === 0 && r.quotes_left >= 1, JSON.stringify(r))
+  ok('بصمة public/auth بعد تراجع الترحيل 12 كما كانت', (await fingerprint()) === beforeRoles)
+  await allowed('بعد التراجع: SELECT * على العروض يعمل للمدير (الشكل القديم)', () => rpc(ADMIN, `SELECT * FROM ${S}.quotes LIMIT 1`))
+  await allowed('بعد التراجع: عرض بتكلفة يُحفَظ كما قبل المرحلة 10', () => saveQuote(ADMIN, ORG, null, { recipient_name: 'س', currency: 'SYP', items: [quoteItem({ unit_cost: 1 })] }))
+}
+// إعادة التطبيق بعد التراجع (دورة كاملة) ثم تراجع نهائي ليكمل باقي الاختبارات من حالة سليمة
+await allowed('تطبيق الترحيل 12 من جديد بعد التراجع ثم تراجعه', async () => {
+  await db.exec(file('supabase/migrations/20260711000012_roles_audit_fx.sql'))
+  await db.exec(file('supabase/rollback/20260711_roles_audit_fx_down.sql'))
+})
+ok('بعد الدورة الثانية السياسات كما كانت', (await polSnapshot()).m === polBefore12.m)
+await db.query(`DELETE FROM public.profiles WHERE id IN ($1,$2,$3,$4,$5,$6)`, [MGR, SAL, ACC, TEC, VWR, OTHER_STAFF])
+
+
 // — تراجع الترحيل 11 —
 await db.query(`DELETE FROM ${S}.maintenance_tickets`)
 await allowed('سكربت تراجع الترحيل 11 يعمل', () => db.exec(file('supabase/rollback/20260711_maintenance_down.sql')))

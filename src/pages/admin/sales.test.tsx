@@ -108,6 +108,7 @@ vi.mock('../../hooks/useProjects', () => ({
   useProjectForOrder: () => ({ project: state.orderProject, refetch }),
   useProjectActions: () => ({ isSubmitting: false, createProject: vi.fn(async () => ({ error: null, id: 'pr-new' })), updateProject: vi.fn() }),
 }))
+vi.mock('../../hooks/useExchangeRates', () => ({ useRecentRates: () => [] }))
 vi.mock('react-hot-toast', () => ({ default: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }))
 
 import toast from 'react-hot-toast'

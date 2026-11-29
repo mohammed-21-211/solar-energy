@@ -478,6 +478,59 @@ export function summarizeQuotes(quotes: Quote[], today: string = todayISO()): Qu
   return { counts, pendingValue, acceptedValue, acceptanceRate: answered > 0 ? counts.accepted / answered : null }
 }
 
+// ------------------------------------------------------
+// أعمدة العروض المقروءة مباشرة (المرحلة 10): أعمدة التكلفة محجوبة في القاعدة (صلاحيات أعمدة)
+// وتُجلب عبر get_quote_costs لمن يملك صلاحية costs فقط. لذلك لا select('*') على العروض.
+// ------------------------------------------------------
+export const QUOTE_PUBLIC_COLUMNS = [
+  'id', 'organization_id', 'quote_number', 'title', 'status', 'customer_id', 'lead_id',
+  'recipient_name', 'recipient_phone', 'recipient_email', 'recipient_address',
+  'currency', 'exchange_rate', 'issue_date', 'valid_until', 'issued_at', 'responded_at',
+  'discount_type', 'discount_value', 'tax_rate', 'subtotal', 'discount_amount', 'tax_amount', 'total',
+  'notes', 'terms', 'source_quote_id', 'created_by', 'created_at', 'updated_at',
+].join(',')
+
+export const QUOTE_ITEM_PUBLIC_COLUMNS = [
+  'id', 'organization_id', 'quote_id', 'position', 'product_id', 'name', 'description', 'unit',
+  'quantity', 'unit_price', 'line_total',
+].join(',')
+
+export interface QuoteCosts {
+  cost_total: number | null
+  uncosted_items: number
+  items: { id: string; unit_cost: number | null; cost_currency: QuoteCurrency }[]
+}
+
+/** يقرأ ناتج get_quote_costs بأمان (لا نثق بالشكل). null = غير متاح */
+export function parseQuoteCosts(raw: unknown): QuoteCosts | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as { cost_total?: unknown; uncosted_items?: unknown; items?: unknown }
+  const num = (v: unknown): number | null => (v === null || v === undefined || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null)
+  const items = Array.isArray(r.items)
+    ? r.items.flatMap(i => {
+        const it = i as { id?: unknown; unit_cost?: unknown; cost_currency?: unknown }
+        return typeof it.id === 'string'
+          ? [{ id: it.id, unit_cost: num(it.unit_cost), cost_currency: (it.cost_currency === 'USD' ? 'USD' : 'SYP') as QuoteCurrency }]
+          : []
+      })
+    : []
+  return { cost_total: num(r.cost_total), uncosted_items: num(r.uncosted_items) ?? 0, items }
+}
+
+/** يدمج التكلفة (إن وُجدت) في العرض وبنوده؛ بدونها تبقى التكلفة فارغة (لا تُختلق أرقام) */
+export function mergeQuoteCosts(
+  quote: Quote | null, items: QuoteItem[], costs: QuoteCosts | null,
+): { quote: Quote | null; items: QuoteItem[] } {
+  const byId = new Map((costs?.items ?? []).map(i => [i.id, i]))
+  return {
+    quote: quote ? { ...quote, cost_total: costs?.cost_total ?? null, uncosted_items: costs?.uncosted_items ?? 0 } : null,
+    items: items.map(i => {
+      const c = byId.get(i.id)
+      return { ...i, unit_cost: c?.unit_cost ?? null, cost_currency: c?.cost_currency ?? 'SYP' }
+    }),
+  }
+}
+
 /** آخر سعر صرف استُخدم في عروض المؤسسة (اقتراح فقط — يراجعه المدير ولا يُفرض) */
 export function lastUsedRate(quotes: Pick<Quote, 'exchange_rate' | 'created_at'>[]): number | null {
   let best: { rate: number; at: string } | null = null

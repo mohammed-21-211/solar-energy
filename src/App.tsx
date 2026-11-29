@@ -8,6 +8,8 @@ import { CompanyProvider } from './context/CompanyContext'
 import Layout from './components/Layout'
 import ProtectedRoute from './components/ProtectedRoute'
 import Loader from './components/Loader'
+import RequireAccess from './components/RequireAccess'
+import { SECTION_ACCESS, type AdminSection } from './lib/adminAccess'
 
 // --- الصفحات — تُحمَّل عند الطلب (Code splitting) لتسريع التحميل الأول ---
 const Home              = lazy(() => import('./pages/Home'))
@@ -49,6 +51,9 @@ const AdminQuotes     = lazy(() => import('./pages/admin/Quotes'))
 const AdminQuoteEditor = lazy(() => import('./pages/admin/QuoteEditor'))
 const AdminQuoteDetail = lazy(() => import('./pages/admin/QuoteDetail'))
 const AdminSettings   = lazy(() => import('./pages/admin/Settings'))
+const AdminStaff      = lazy(() => import('./pages/admin/Staff'))
+const AdminAuditLog   = lazy(() => import('./pages/admin/AuditLog'))
+const AdminExchangeRates = lazy(() => import('./pages/admin/ExchangeRates'))
 
 // --- معرض المكوّنات: وضع التطوير فقط — الشرط يُحذف كلياً من نسخة الإنتاج ---
 const UiGallery = import.meta.env.DEV ? lazy(() => import('./pages/dev/UiGallery')) : null
@@ -56,6 +61,11 @@ const UiGallery = import.meta.env.DEV ? lazy(() => import('./pages/dev/UiGallery
 // ======================================================
 // المكوّن الجذر للتطبيق — يُضبط المزودات والمسارات
 // ======================================================
+/** يحمي صفحة بصلاحيات قسمها (انظر lib/adminAccess) */
+const guard = (section: AdminSection, element: React.ReactElement) => (
+  <RequireAccess {...SECTION_ACCESS[section]}>{element}</RequireAccess>
+)
+
 export default function App() {
   return (
     <ThemeProvider>
@@ -107,40 +117,43 @@ export default function App() {
               />
             </Route>
 
-            {/* ===== لوحة التحكم — تتطلب صلاحية مدير (ومفروضة أيضاً بـ RLS في القاعدة) ===== */}
+            {/* ===== لوحة التحكم — للمالك/المدير والموظفين بأدوارهم (والصلاحيات مفروضة بـ RLS في القاعدة) ===== */}
             <Route
               path="admin"
               element={
-                <ProtectedRoute requireAdmin>
+                <ProtectedRoute requireStaff>
                   <DashboardLayout />
                 </ProtectedRoute>
               }
             >
               <Route index           element={<AdminOverview />} />
-              <Route path="customers" element={<AdminCustomers />} />
-              <Route path="customers/:id" element={<AdminCustomerDetail />} />
-              <Route path="leads"     element={<AdminLeads />} />
-              <Route path="follow-ups" element={<AdminFollowUps />} />
-              <Route path="quotes" element={<AdminQuotes />} />
-              <Route path="quotes/new" element={<AdminQuoteEditor />} />
-              <Route path="quotes/:id" element={<AdminQuoteDetail />} />
-              <Route path="quotes/:id/edit" element={<AdminQuoteEditor />} />
-              <Route path="orders"   element={<AdminOrders />} />
-              <Route path="orders/new" element={<AdminSaleEditor />} />
-              <Route path="orders/:id" element={<AdminOrderDetail />} />
-              <Route path="projects" element={<AdminProjects />} />
-              <Route path="projects/:id" element={<AdminProjectDetail />} />
-              <Route path="team" element={<AdminTeam />} />
-              <Route path="maintenance" element={<AdminTickets />} />
-              <Route path="maintenance/:id" element={<AdminTicketDetail />} />
-              <Route path="warranties" element={<AdminWarranties />} />
-              <Route path="expenses" element={<AdminExpenses />} />
-              <Route path="finance"  element={<AdminFinance />} />
-              <Route path="analytics" element={<AdminAnalytics />} />
-              <Route path="products"  element={<AdminProducts />} />
-              <Route path="catalog"   element={<AdminCatalog />} />
-              <Route path="inventory" element={<AdminInventory />} />
-              <Route path="settings" element={<AdminSettings />} />
+              <Route path="customers" element={guard('customers', <AdminCustomers />)} />
+              <Route path="customers/:id" element={guard('customers', <AdminCustomerDetail />)} />
+              <Route path="leads"     element={guard('leads', <AdminLeads />)} />
+              <Route path="follow-ups" element={guard('followUps', <AdminFollowUps />)} />
+              <Route path="quotes" element={guard('quotes', <AdminQuotes />)} />
+              <Route path="quotes/new" element={guard('quotes', <AdminQuoteEditor />)} />
+              <Route path="quotes/:id" element={guard('quotes', <AdminQuoteDetail />)} />
+              <Route path="quotes/:id/edit" element={guard('quotes', <AdminQuoteEditor />)} />
+              <Route path="orders"   element={guard('orders', <AdminOrders />)} />
+              <Route path="orders/new" element={guard('orders', <AdminSaleEditor />)} />
+              <Route path="orders/:id" element={guard('orders', <AdminOrderDetail />)} />
+              <Route path="projects" element={guard('projects', <AdminProjects />)} />
+              <Route path="projects/:id" element={guard('projects', <AdminProjectDetail />)} />
+              <Route path="team" element={guard('team', <AdminTeam />)} />
+              <Route path="maintenance" element={guard('maintenance', <AdminTickets />)} />
+              <Route path="maintenance/:id" element={guard('maintenance', <AdminTicketDetail />)} />
+              <Route path="warranties" element={guard('warranties', <AdminWarranties />)} />
+              <Route path="expenses" element={guard('expenses', <AdminExpenses />)} />
+              <Route path="finance"  element={guard('finance', <AdminFinance />)} />
+              <Route path="analytics" element={guard('analytics', <AdminAnalytics />)} />
+              <Route path="products"  element={guard('products', <AdminProducts />)} />
+              <Route path="catalog"   element={guard('catalog', <AdminCatalog />)} />
+              <Route path="inventory" element={guard('inventory', <AdminInventory />)} />
+              <Route path="settings" element={guard('settings', <AdminSettings />)} />
+              <Route path="exchange-rates" element={guard('exchangeRates', <AdminExchangeRates />)} />
+              <Route path="staff" element={guard('staff', <AdminStaff />)} />
+              <Route path="audit" element={guard('audit', <AdminAuditLog />)} />
             </Route>
 
             {/* ===== معرض نظام التصميم (تطوير فقط، بدون حماية) ===== */}

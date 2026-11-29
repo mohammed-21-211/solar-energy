@@ -8,7 +8,8 @@ import { useAuth } from '../../context/AuthContext'
 import Logo from '../Logo'
 import Loader from '../Loader'
 import ThemeToggle from '../ui/ThemeToggle'
-import { DASHBOARD_NAV, buildBreadcrumbs } from './navigation'
+import { visibleNav, buildBreadcrumbs } from './navigation'
+import { roleLabel } from '../../lib/permissions'
 
 // ======================================================
 // تخطيط لوحة التحكم: قائمة جانبية قابلة للطي + شريط علوي + Breadcrumbs
@@ -103,6 +104,8 @@ export default function DashboardLayout() {
 
 // ===== محتوى القائمة الجانبية (مشترك بين سطح المكتب والجوال) =====
 function SidebarContent({ collapsed }: { collapsed: boolean }) {
+  const { permissions } = useAuth()
+  const nav = visibleNav(permissions)
   return (
     <>
       <div className={`h-16 flex items-center border-b border-line ${collapsed ? 'justify-center px-2' : 'px-5'}`}>
@@ -112,7 +115,7 @@ function SidebarContent({ collapsed }: { collapsed: boolean }) {
       </div>
 
       <nav className="flex-1 overflow-y-auto py-4 px-3 space-y-6">
-        {DASHBOARD_NAV.map(group => (
+        {nav.map(group => (
           <div key={group.label}>
             {!collapsed && (
               <p className="px-3 mb-2 text-[11px] font-bold text-neutral-500">{group.label}</p>
@@ -200,7 +203,7 @@ function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
 
 // ===== قائمة المستخدم =====
 function UserMenu() {
-  const { profile, isAdmin, signOut } = useAuth()
+  const { profile, accessRole, signOut } = useAuth()
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
 
@@ -245,7 +248,7 @@ function UserMenu() {
             <div className="px-4 py-3 border-b border-line bg-bg">
               <p className="font-bold text-fg text-sm truncate">{name}</p>
               {profile?.email && <p className="text-xs text-neutral-500 truncate mt-0.5" dir="ltr">{profile.email}</p>}
-              {isAdmin && <span className="tag bg-primary-100 text-primary-700 mt-2">مدير</span>}
+              {accessRole && <span className="tag bg-primary-100 text-primary-700 mt-2">{roleLabel(accessRole)}</span>}
             </div>
             <div className="py-1">
               <Link
