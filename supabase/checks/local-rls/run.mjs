@@ -1624,6 +1624,310 @@ await allowed('حذف عضو الفريق ممكن بعد زوال مشاريع�
   await rpc(ADMIN, `DELETE FROM ${S}.projects WHERE id=$1`, [p3])
 }
 
+// ---------- 6.12) المرحلة 8: الصيانة (الترحيل 11) ----------
+const beforeMaint = await fingerprint()
+await allowed('الترحيل 11 (الصيانة) يُطبَّق بلا أخطاء',
+  () => db.exec(file('supabase/migrations/20260711000011_maintenance.sql')))
+await allowed('إعادة تطبيق الترحيل 11 (idempotent)',
+  () => db.exec(file('supabase/migrations/20260711000011_maintenance.sql')))
+ok('الترحيل 11 لا ينشئ شيئاً خارج schema المشروع', (await fingerprint()) === beforeMaint)
+
+const mkTicket = (uid, org, data) => rpc(uid, `SELECT ${S}.create_ticket($1,$2::jsonb) AS id`, [org, JSON.stringify(data)])
+const tkStatus = (uid, id, st, note = '') => rpc(uid, `SELECT ${S}.set_ticket_status($1,$2,$3)`, [id, st, note])
+const tkRow = id => db.query(`SELECT * FROM ${S}.maintenance_tickets WHERE id=$1`, [id]).then(r => r.rows[0])
+const evOf = id => db.query(`SELECT kind, body, from_status, to_status FROM ${S}.ticket_events WHERE ticket_id=$1 ORDER BY created_at, id`, [id]).then(r => r.rows)
+const mkWarranty = (uid, org, o) => rpc(uid, `INSERT INTO ${S}.warranties(organization_id,customer_id,project_id,item_name,start_date,months,coverage_type)
+  VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`, [org, o.customer ?? null, o.project ?? null, o.item ?? 'لوح 550W', o.start, o.months, o.coverage ?? 'product'])
+
+let MPROJ, MCUST2, TECH, TECH_OFF, TECH_OTHER, W_ACTIVE, W_EXPIRED, W_FUTURE, W_OTHER
+const dayShift = n => `(current_date + (${n} * interval '1 day'))::date`
+await allowed('تجهيز مشروع وعميل ثانٍ وفنيين وضمانات للصيانة', async () => {
+  MPROJ = (await mkProject(ADMIN, ORG, { name: 'منظومة الفرات للصيانة', customer_id: PCUST, address: 'الرقة — الريف الشرقي', governorate: 'raqqa' })).rows[0].id
+  MCUST2 = (await db.query(`INSERT INTO ${S}.customers(organization_id,name,phone) VALUES ($1,'عميل ثانٍ','0966000222') RETURNING id`, [ORG])).rows[0].id
+  TECH = (await rpc(ADMIN, `INSERT INTO ${S}.team_members(organization_id,full_name,specialty) VALUES ($1,'فني الصيانة أنس','technician') RETURNING id`, [ORG])).rows[0].id
+  TECH_OFF = (await rpc(ADMIN, `INSERT INTO ${S}.team_members(organization_id,full_name,specialty,is_active) VALUES ($1,'فني مؤرشف','technician',false) RETURNING id`, [ORG])).rows[0].id
+  TECH_OTHER = (await rpc(OTHER_ADMIN, `INSERT INTO ${S}.team_members(organization_id,full_name) VALUES ($1,'فني مؤسسة أخرى') RETURNING id`, [OTHER_ORG])).rows[0].id
+  const t = (await db.query(`SELECT to_char(current_date - 30,'YYYY-MM-DD') a, to_char(current_date - 800,'YYYY-MM-DD') b, to_char(current_date + 30,'YYYY-MM-DD') c`)).rows[0]
+  W_ACTIVE = (await mkWarranty(ADMIN, ORG, { customer: PCUST, project: MPROJ, start: t.a, months: 12, item: 'محوّل 10kW', coverage: 'full' })).rows[0].id
+  W_EXPIRED = (await mkWarranty(ADMIN, ORG, { customer: PCUST, start: t.b, months: 12, item: 'ألواح قديمة' })).rows[0].id
+  W_FUTURE = (await mkWarranty(ADMIN, ORG, { customer: PCUST, start: t.c, months: 24, item: 'بطاريات جديدة' })).rows[0].id
+  W_OTHER = (await mkWarranty(OTHER_ADMIN, OTHER_ORG, { start: t.a, months: 12, item: 'ضمان مؤسسة أخرى' })).rows[0].id
+})
+
+// — الضمانات: نهاية الضمان تُحسب في القاعدة —
+await allowed('نهاية الضمان = البداية + الأشهر، وتُحسب في Trigger', async () => {
+  const id = (await mkWarranty(ADMIN, ORG, { customer: PCUST, start: '2026-01-31', months: 1, item: 'نهاية الشهر' })).rows[0].id
+  const w = (await db.query(`SELECT to_char(end_date,'YYYY-MM-DD') e FROM ${S}.warranties WHERE id=$1`, [id])).rows[0]
+  if (w.e !== '2026-02-28') throw new Error(w.e)
+  await rpc(ADMIN, `UPDATE ${S}.warranties SET months=24 WHERE id=$1`, [id])
+  const w2 = (await db.query(`SELECT to_char(end_date,'YYYY-MM-DD') e FROM ${S}.warranties WHERE id=$1`, [id])).rows[0]
+  if (w2.e !== '2028-01-31') throw new Error(w2.e)
+  await rpc(ADMIN, `DELETE FROM ${S}.warranties WHERE id=$1`, [id])
+})
+await denied('إدخال تاريخ نهاية الضمان يدوياً مرفوض (عمود غير مُنح)', () => rpc(ADMIN,
+  `INSERT INTO ${S}.warranties(organization_id,item_name,start_date,months,end_date) VALUES ($1,'س',current_date,12,current_date)`, [ORG]))
+await denied('تعديل نهاية الضمان مباشرة مرفوض', () => rpc(ADMIN, `UPDATE ${S}.warranties SET end_date=current_date WHERE id=$1`, [W_ACTIVE]))
+await denied('تعديل حالة الضمان مباشرة مرفوض (عبر void_warranty فقط)', () => rpc(ADMIN, `UPDATE ${S}.warranties SET status='void', void_reason='x' WHERE id=$1`, [W_ACTIVE]))
+await rejected('مدة ضمان صفر مرفوضة (قيد)', () => mkWarranty(ADMIN, ORG, { start: '2026-01-01', months: 0 }))
+await rejected('مدة ضمان أطول من 600 شهر مرفوضة (قيد)', () => mkWarranty(ADMIN, ORG, { start: '2026-01-01', months: 601 }))
+await rejected('نوع تغطية غير صالح مرفوض (قيد)', () => mkWarranty(ADMIN, ORG, { start: '2026-01-01', months: 12, coverage: 'forever' }))
+await rejected('ضمان بعميل من مؤسسة أخرى مرفوض (مفتاح مركّب)', async () => {
+  const oc = (await db.query(`SELECT id FROM ${S}.customers WHERE organization_id=$1 LIMIT 1`, [OTHER_ORG])).rows[0].id
+  return mkWarranty(ADMIN, ORG, { customer: oc, start: '2026-01-01', months: 12 })
+})
+await denied('لا إنشاء ضمان باسم مؤسسة أخرى', () => mkWarranty(ADMIN, OTHER_ORG, { start: '2026-01-01', months: 12 }))
+
+// — إبطال الضمان —
+await expectErr('الإبطال بلا سبب مرفوض', () => rpc(ADMIN, `SELECT ${S}.void_warranty($1,'  ')`, [W_FUTURE]), /VOID_REASON_REQUIRED/)
+await expectErr('عميل (عضو عادي) لا يُبطل ضماناً', () => rpc(CUSTOMER, `SELECT ${S}.void_warranty($1,'س')`, [W_FUTURE]), /NOT_AUTHORIZED/)
+await expectErr('مدير مؤسسة أخرى لا يُبطل ضماننا', () => rpc(OTHER_ADMIN, `SELECT ${S}.void_warranty($1,'س')`, [W_FUTURE]), /NOT_AUTHORIZED/)
+await expectErr('ضمان غير موجود', () => rpc(ADMIN, `SELECT ${S}.void_warranty('99999999-9999-9999-9999-999999999999','س')`), /WARRANTY_NOT_FOUND/)
+
+// — إنشاء التذاكر —
+let T1
+await allowed('تذكرة من ضمان فعّال: رقم T-YYYY-NNNN، العميل والمشروع والعنوان تُملأ، التغطية بالضمان، حدث إنشاء', async () => {
+  T1 = (await mkTicket(ADMIN, ORG, { title: '  المحوّل يصدر إنذاراً  ', warranty_id: W_ACTIVE, category: 'inverter', priority: 'high' })).rows[0].id
+  const t = await tkRow(T1)
+  const ev = await evOf(T1)
+  const year = new Date().getFullYear()
+  if (!new RegExp(`^T-${year}-0001$`).test(t.ticket_number)) throw new Error(t.ticket_number)
+  if (t.title !== 'المحوّل يصدر إنذاراً' || t.customer_id !== PCUST || t.project_id !== MPROJ || t.status !== 'open') throw new Error(JSON.stringify(t))
+  if (t.site_address !== 'الرقة — الريف الشرقي' || t.governorate !== 'raqqa') throw new Error('العنوان لم يُملأ من المشروع')
+  if (t.warranty_covered !== true) throw new Error(`covered=${t.warranty_covered}`)
+  if (ev.length !== 1 || ev[0].kind !== 'created' || ev[0].to_status !== 'open') throw new Error(JSON.stringify(ev))
+})
+await allowed('ضمان منتهٍ: التذكرة تُنشأ وغير مغطاة', async () => {
+  const id = (await mkTicket(ADMIN, ORG, { title: 'لوح مكسور', warranty_id: W_EXPIRED })).rows[0].id
+  if ((await tkRow(id)).warranty_covered !== false) throw new Error('يجب ألا تكون مغطاة')
+})
+await allowed('ضمان لم يبدأ بعد: غير مغطى', async () => {
+  const id = (await mkTicket(ADMIN, ORG, { title: 'استفسار', warranty_id: W_FUTURE })).rows[0].id
+  if ((await tkRow(id)).warranty_covered !== false) throw new Error('يجب ألا تكون مغطاة')
+})
+await allowed('بلا ضمان: warranty_covered فارغة (غير معروفة) لا خاطئة', async () => {
+  const id = (await mkTicket(ADMIN, ORG, { title: 'تنظيف ألواح', customer_id: PCUST, category: 'cleaning' })).rows[0].id
+  const t = await tkRow(id)
+  if (t.warranty_covered !== null || t.warranty_id !== null) throw new Error(JSON.stringify(t))
+})
+await expectErr('العنوان إلزامي', () => mkTicket(ADMIN, ORG, { title: '  ', customer_id: PCUST }), /TITLE_REQUIRED/)
+await expectErr('العميل إلزامي بلا ضمان أو مشروع', () => mkTicket(ADMIN, ORG, { title: 'س' }), /CUSTOMER_REQUIRED/)
+await expectErr('ضمان مؤسسة أخرى مرفوض', () => mkTicket(ADMIN, ORG, { title: 'س', customer_id: PCUST, warranty_id: W_OTHER }), /WARRANTY_NOT_FOUND/)
+await expectErr('عميل لا يطابق عميل الضمان مرفوض', () => mkTicket(ADMIN, ORG, { title: 'س', customer_id: MCUST2, warranty_id: W_ACTIVE }), /WARRANTY_CUSTOMER_MISMATCH/)
+await expectErr('مشروع لا يطابق مشروع الضمان مرفوض', async () => {
+  const other = (await mkProject(ADMIN, ORG, { name: 'مشروع آخر', customer_id: PCUST })).rows[0].id
+  return mkTicket(ADMIN, ORG, { title: 'س', project_id: other, warranty_id: W_ACTIVE })
+}, /WARRANTY_PROJECT_MISMATCH/)
+await expectErr('عميل لا يطابق عميل المشروع مرفوض', () => mkTicket(ADMIN, ORG, { title: 'س', customer_id: MCUST2, project_id: MPROJ }), /PROJECT_CUSTOMER_MISMATCH/)
+await expectErr('مشروع غير موجود', () => mkTicket(ADMIN, ORG, { title: 'س', customer_id: PCUST, project_id: '99999999-9999-9999-9999-999999999999' }), /PROJECT_NOT_FOUND/)
+await expectErr('عميل غير موجود', () => mkTicket(ADMIN, ORG, { title: 'س', customer_id: '99999999-9999-9999-9999-999999999999' }), /CUSTOMER_NOT_FOUND/)
+await expectErr('فني من مؤسسة أخرى مرفوض', () => mkTicket(ADMIN, ORG, { title: 'س', customer_id: PCUST, assignee_id: TECH_OTHER }), /MEMBER_NOT_FOUND/)
+await expectErr('فني مؤرشف مرفوض', () => mkTicket(ADMIN, ORG, { title: 'س', customer_id: PCUST, assignee_id: TECH_OFF }), /ASSIGNEE_INACTIVE/)
+await expectErr('زيارة وقائية بلا موعد مرفوضة (قيد)', () => mkTicket(ADMIN, ORG, { title: 'فحص دوري', customer_id: PCUST, ticket_type: 'preventive' }), /tickets_preventive_needs_date/)
+await expectErr('فئة غير صالحة مرفوضة (قيد)', () => mkTicket(ADMIN, ORG, { title: 'س', customer_id: PCUST, category: 'xyz' }), /tickets_category_valid/)
+await expectErr('أولوية غير صالحة مرفوضة (قيد)', () => mkTicket(ADMIN, ORG, { title: 'س', customer_id: PCUST, priority: 'now' }), /tickets_priority_valid/)
+await expectErr('عميل (عضو عادي) لا ينشئ تذكرة', () => mkTicket(CUSTOMER, ORG, { title: 'س', customer_id: PCUST }), /NOT_AUTHORIZED/)
+await expectErr('مدير مؤسسة أخرى لا ينشئ تذكرة في مؤسستنا', () => mkTicket(OTHER_ADMIN, ORG, { title: 'س', customer_id: PCUST }), /NOT_AUTHORIZED/)
+await expectErr('زائر لا ينشئ تذكرة', () => asRole('anon', null, () => db.query(`SELECT ${S}.create_ticket($1,'{"title":"س"}'::jsonb)`, [ORG])), /permission denied/i)
+await allowed('زيارة وقائية بموعد تُنشأ', async () => {
+  const id = (await mkTicket(ADMIN, ORG, { title: 'فحص دوري سنوي', customer_id: PCUST, ticket_type: 'preventive', scheduled_date: '2027-01-15', category: 'inspection' })).rows[0].id
+  const t = await tkRow(id)
+  if (t.ticket_type !== 'preventive' || !t.scheduled_date) throw new Error(JSON.stringify(t))
+})
+
+// — الإدراج المباشر وتغيير الحالة من API مرفوضان —
+await denied('INSERT مباشر في التذاكر مرفوض (الإنشاء عبر create_ticket فقط)', () => rpc(ADMIN,
+  `INSERT INTO ${S}.maintenance_tickets(organization_id,title) VALUES ($1,'تجاوز')`, [ORG]))
+await denied('تغيير الحالة مباشرة مرفوض (عبر set_ticket_status فقط)', () => rpc(ADMIN, `UPDATE ${S}.maintenance_tickets SET status='closed' WHERE id=$1`, [T1]))
+await denied('تغيير رقم التذكرة مباشرة مرفوض', () => rpc(ADMIN, `UPDATE ${S}.maintenance_tickets SET ticket_number='T-X' WHERE id=$1`, [T1]))
+await denied('تغيير لقطة التغطية بالضمان مباشرة مرفوض', () => rpc(ADMIN, `UPDATE ${S}.maintenance_tickets SET warranty_covered=false WHERE id=$1`, [T1]))
+await denied('تغيير ضمان/عميل التذكرة مباشرة مرفوض', () => rpc(ADMIN, `UPDATE ${S}.maintenance_tickets SET warranty_id=NULL WHERE id=$1`, [T1]))
+await denied('نقل التذكرة لمؤسسة أخرى مرفوض', () => rpc(ADMIN, `UPDATE ${S}.maintenance_tickets SET organization_id=$2 WHERE id=$1`, [T1, OTHER_ORG]))
+await allowed('تعديل البيانات العادية مباشرة مسموح (الأولوية والوصف والموعد)', async () => {
+  await rpc(ADMIN, `UPDATE ${S}.maintenance_tickets SET priority='urgent', description='يتكرر الإنذار ليلاً', scheduled_date='2027-01-20' WHERE id=$1`, [T1])
+  const t = await tkRow(T1)
+  if (t.priority !== 'urgent' || t.description !== 'يتكرر الإنذار ليلاً') throw new Error(JSON.stringify(t))
+})
+
+// — العزل والخصوصية —
+await asRole('authenticated', OTHER_ADMIN, async () => {
+  const seen = await db.query(`SELECT (SELECT count(*)::int FROM ${S}.maintenance_tickets) t, (SELECT count(*)::int FROM ${S}.ticket_events) e,
+    (SELECT count(*)::int FROM ${S}.warranties WHERE organization_id=$1) w`, [ORG])
+  const upd = await db.query(`UPDATE ${S}.maintenance_tickets SET title='اختراق' WHERE id=$1`, [T1])
+  const del = await db.query(`DELETE FROM ${S}.warranties WHERE id=$1`, [W_ACTIVE])
+  ok('مدير مؤسسة أخرى لا يرى تذاكرنا ولا سجلها ولا ضماناتنا ولا يعدّلها ولا يحذفها',
+    seen.rows[0].t === 0 && seen.rows[0].e === 0 && seen.rows[0].w === 0 && upd.affectedRows === 0 && del.affectedRows === 0, JSON.stringify(seen.rows[0]))
+})
+await asRole('authenticated', CUSTOMER, async () => {
+  const r = await db.query(`SELECT (SELECT count(*)::int FROM ${S}.maintenance_tickets) t, (SELECT count(*)::int FROM ${S}.warranties) w, (SELECT count(*)::int FROM ${S}.ticket_events) e`)
+  ok('العميل (عضو عادي) لا يرى أي تذكرة ولا ضمان ولا سجل', r.rows[0].t === 0 && r.rows[0].w === 0 && r.rows[0].e === 0)
+})
+await asRole('anon', null, async () => {
+  await denied('الزائر لا يقرأ التذاكر', () => db.query(`SELECT * FROM ${S}.maintenance_tickets`))
+  await denied('الزائر لا يقرأ الضمانات', () => db.query(`SELECT * FROM ${S}.warranties`))
+})
+await denied('عدّاد التذاكر غير مكشوف لأي عميل API', () => rpc(ADMIN, `SELECT * FROM ${S}.ticket_counters`))
+
+// — الإسناد —
+await expectErr('تعديل الإسناد لفني مؤرشف مرفوض', () => rpc(ADMIN, `UPDATE ${S}.maintenance_tickets SET assignee_id=$2 WHERE id=$1`, [T1, TECH_OFF]), /ASSIGNEE_INACTIVE/)
+await expectErr('إسناد لفني من مؤسسة أخرى مرفوض', () => rpc(ADMIN, `UPDATE ${S}.maintenance_tickets SET assignee_id=$2 WHERE id=$1`, [T1, TECH_OTHER]), /MEMBER_NOT_FOUND/)
+await allowed('الإسناد لفني نشط يُسجَّل تلقائياً في السجل', async () => {
+  await rpc(ADMIN, `UPDATE ${S}.maintenance_tickets SET assignee_id=$2 WHERE id=$1`, [T1, TECH])
+  const ev = await evOf(T1)
+  const last = ev[ev.length - 1]
+  if (last.kind !== 'assigned' || !last.body.includes('فني الصيانة أنس')) throw new Error(JSON.stringify(ev))
+})
+await allowed('تعديل حقل آخر لا يضيف حدث إسناد', async () => {
+  const n = (await evOf(T1)).length
+  await rpc(ADMIN, `UPDATE ${S}.maintenance_tickets SET priority='high' WHERE id=$1`, [T1])
+  if ((await evOf(T1)).length !== n) throw new Error('حدث زائد')
+})
+await rejected('فني له تذاكر لا يُحذف (RESTRICT)', () => rpc(ADMIN, `DELETE FROM ${S}.team_members WHERE id=$1`, [TECH]))
+
+// — الحالات —
+await expectErr('إغلاق تذكرة مفتوحة مباشرة مرفوض', () => tkStatus(ADMIN, T1, 'closed'), /INVALID_TRANSITION/)
+await expectErr('حل تذكرة مفتوحة مباشرة مرفوض', () => tkStatus(ADMIN, T1, 'resolved', 'تم'), /INVALID_TRANSITION/)
+await expectErr('عميل (عضو عادي) لا يغيّر حالة', () => tkStatus(CUSTOMER, T1, 'in_progress'), /NOT_AUTHORIZED/)
+await expectErr('مدير مؤسسة أخرى لا يغيّر حالة تذاكرنا', () => tkStatus(OTHER_ADMIN, T1, 'in_progress'), /NOT_AUTHORIZED/)
+await expectErr('تذكرة غير موجودة', () => tkStatus(ADMIN, '99999999-9999-9999-9999-999999999999', 'in_progress'), /TICKET_NOT_FOUND/)
+await expectErr('حالة غير معروفة مرفوضة', () => tkStatus(ADMIN, T1, 'wow'), /INVALID_TRANSITION/)
+await allowed('بدء العمل يتطلب فنياً: بلا فني مرفوض ومعه مقبول', async () => {
+  const id = (await mkTicket(ADMIN, ORG, { title: 'بلا فني', customer_id: PCUST })).rows[0].id
+  const m = await rpcError(() => tkStatus(ADMIN, id, 'in_progress'))
+  if (!/ASSIGNEE_REQUIRED/.test(m)) throw new Error(m)
+  await rpc(ADMIN, `UPDATE ${S}.maintenance_tickets SET assignee_id=$2 WHERE id=$1`, [id, TECH])
+  await tkStatus(ADMIN, id, 'in_progress')
+  if ((await tkRow(id)).status !== 'in_progress') throw new Error('لم تتغير')
+})
+await allowed('بدء العمل ثم انتظار قطع ثم استئناف', async () => {
+  await tkStatus(ADMIN, T1, 'in_progress')
+  await tkStatus(ADMIN, T1, 'waiting_parts', 'بانتظار لوحة تحكم')
+  await tkStatus(ADMIN, T1, 'in_progress')
+})
+await expectErr('الحل بلا وصف مرفوض', () => tkStatus(ADMIN, T1, 'resolved', '  '), /RESOLUTION_REQUIRED/)
+await allowed('الحل بوصف: resolved_at يُضبط والوصف يُحفظ', async () => {
+  await tkStatus(ADMIN, T1, 'resolved', 'استُبدلت لوحة التحكم وأُعيد الضبط')
+  const t = await tkRow(T1)
+  if (t.status !== 'resolved' || !t.resolved_at || t.resolution !== 'استُبدلت لوحة التحكم وأُعيد الضبط' || t.closed_at) throw new Error(JSON.stringify(t))
+})
+await allowed('إغلاق التذكرة المحلولة: closed_at يُضبط وresolved_at يبقى', async () => {
+  const before = (await tkRow(T1)).resolved_at
+  await tkStatus(ADMIN, T1, 'closed')
+  const t = await tkRow(T1)
+  if (t.status !== 'closed' || !t.closed_at || String(t.resolved_at) !== String(before)) throw new Error(JSON.stringify(t))
+})
+
+// — تجميد المغلقة والملغاة —
+await expectErr('تذكرة مغلقة: لا تعديل على بياناتها', () => rpc(ADMIN, `UPDATE ${S}.maintenance_tickets SET priority='low' WHERE id=$1`, [T1]), /TICKET_CLOSED/)
+await denied('تذكرة مغلقة لا تُحذف', async () => {
+  const r = await rpc(ADMIN, `DELETE FROM ${S}.maintenance_tickets WHERE id=$1`, [T1])
+  if (r.affectedRows === 0) throw new Error('permission denied (row-level security)')
+})
+await allowed('إعادة فتح المغلقة: تعود قيد التنفيذ وتُصفَّر المواعيد ويُفكّ التجميد', async () => {
+  await tkStatus(ADMIN, T1, 'in_progress', 'ظهر العطل مجدداً')
+  const t = await tkRow(T1)
+  if (t.status !== 'in_progress' || t.resolved_at !== null || t.closed_at !== null) throw new Error(JSON.stringify(t))
+  await rpc(ADMIN, `UPDATE ${S}.maintenance_tickets SET priority='urgent' WHERE id=$1`, [T1])
+})
+await allowed('الحل ثم إعادة الفتح من «محلولة» ممكنة', async () => {
+  await tkStatus(ADMIN, T1, 'resolved', 'أُعيد الضبط')
+  await tkStatus(ADMIN, T1, 'in_progress')
+  await tkStatus(ADMIN, T1, 'resolved', 'حُلّ نهائياً')
+  await tkStatus(ADMIN, T1, 'closed')
+})
+await expectErr('الإلغاء بلا سبب مرفوض', async () => {
+  const id = (await mkTicket(ADMIN, ORG, { title: 'للإلغاء', customer_id: PCUST })).rows[0].id
+  return tkStatus(ADMIN, id, 'cancelled', ' ')
+}, /CANCEL_REASON_REQUIRED/)
+let TC
+await allowed('إلغاء بسبب: يُحفظ السبب وتتجمّد التذكرة نهائياً', async () => {
+  TC = (await mkTicket(ADMIN, ORG, { title: 'طلب مكرر', customer_id: PCUST })).rows[0].id
+  await tkStatus(ADMIN, TC, 'cancelled', 'مكرر مع T-1')
+  const t = await tkRow(TC)
+  if (t.status !== 'cancelled' || t.cancel_reason !== 'مكرر مع T-1') throw new Error(JSON.stringify(t))
+})
+await expectErr('الملغاة نهائية: لا إعادة فتح', () => tkStatus(ADMIN, TC, 'in_progress'), /INVALID_TRANSITION/)
+await expectErr('الملغاة مجمَّدة: لا تعديل', () => rpc(ADMIN, `UPDATE ${S}.maintenance_tickets SET priority='low' WHERE id=$1`, [TC]), /TICKET_CLOSED/)
+
+// — سجل التذكرة: إلحاق فقط —
+await allowed('سجل التذكرة T1 يحوي كل الأحداث بترتيبها (إنشاء، إسناد، حالات)', async () => {
+  const ev = await evOf(T1)
+  const kinds = ev.map(e => e.kind)
+  if (kinds[0] !== 'created' || kinds.filter(k => k === 'status').length < 8 || !ev.some(e => e.from_status === 'closed' && e.to_status === 'in_progress' && e.body === 'ظهر العطل مجدداً')) {
+    throw new Error(JSON.stringify(ev))
+  }
+})
+await allowed('المدير يضيف ملاحظة يدوية للتذكرة', () => rpc(ADMIN,
+  `INSERT INTO ${S}.ticket_events(organization_id,ticket_id,kind,body) VALUES ($1,$2,'note','اتصلتُ بالعميل وأكد الحل')`, [ORG, T1]))
+await denied('لا يُدرَج حدث غير «ملاحظة» من API (تزوير السجل)', () => rpc(ADMIN,
+  `INSERT INTO ${S}.ticket_events(organization_id,ticket_id,kind,body,to_status) VALUES ($1,$2,'status','تزوير','closed')`, [ORG, T1]))
+await rejected('ملاحظة فارغة مرفوضة (قيد)', () => rpc(ADMIN,
+  `INSERT INTO ${S}.ticket_events(organization_id,ticket_id,kind,body) VALUES ($1,$2,'note','   ')`, [ORG, T1]))
+await rejected('ملاحظة على تذكرة مؤسسة أخرى مرفوضة (مفتاح مركّب)', () => rpc(OTHER_ADMIN,
+  `INSERT INTO ${S}.ticket_events(organization_id,ticket_id,kind,body) VALUES ($1,$2,'note','تسلل')`, [OTHER_ORG, T1]))
+await denied('تعديل حدث في السجل مرفوض', () => rpc(ADMIN, `UPDATE ${S}.ticket_events SET body='محرَّف' WHERE ticket_id=$1`, [T1]))
+await denied('حذف حدث من السجل مرفوض', () => rpc(ADMIN, `DELETE FROM ${S}.ticket_events WHERE ticket_id=$1`, [T1]))
+
+// — الضمان بعد التذاكر —
+await allowed('إبطال الضمان بسبب: يُحفظ ويتجمّد، والتذاكر السابقة تحتفظ بلقطة التغطية', async () => {
+  await rpc(ADMIN, `SELECT ${S}.void_warranty($1,'تلاعب بالختم')`, [W_ACTIVE])
+  const w = (await db.query(`SELECT status, void_reason, voided_at FROM ${S}.warranties WHERE id=$1`, [W_ACTIVE])).rows[0]
+  if (w.status !== 'void' || w.void_reason !== 'تلاعب بالختم' || !w.voided_at) throw new Error(JSON.stringify(w))
+  if ((await tkRow(T1)).warranty_covered !== true) throw new Error('لقطة التغطية تغيّرت')
+})
+await expectErr('الضمان المُبطَل نهائي: لا إبطال ثانٍ', () => rpc(ADMIN, `SELECT ${S}.void_warranty($1,'س')`, [W_ACTIVE]), /WARRANTY_VOID/)
+await expectErr('الضمان المُبطَل مجمَّد: لا تعديل', () => rpc(ADMIN, `UPDATE ${S}.warranties SET notes='س' WHERE id=$1`, [W_ACTIVE]), /WARRANTY_VOID/)
+await allowed('تذكرة على ضمان مُبطَل: تُنشأ وغير مغطاة', async () => {
+  const id = (await mkTicket(ADMIN, ORG, { title: 'بعد الإبطال', warranty_id: W_ACTIVE })).rows[0].id
+  if ((await tkRow(id)).warranty_covered !== false) throw new Error('يجب ألا تكون مغطاة')
+})
+await rejected('ضمان له تذاكر لا يُحذف (يُبطَل بدلاً من ذلك)', () => rpc(ADMIN, `DELETE FROM ${S}.warranties WHERE id=$1`, [W_ACTIVE]))
+await allowed('ضمان بلا تذاكر يُحذف', async () => {
+  const id = (await mkWarranty(ADMIN, ORG, { customer: PCUST, start: '2026-01-01', months: 12, item: 'بلا تذاكر' })).rows[0].id
+  const r = await rpc(ADMIN, `DELETE FROM ${S}.warranties WHERE id=$1`, [id])
+  if (r.affectedRows !== 1) throw new Error('لم يُحذف')
+})
+await allowed('حذف تذكرة ملغاة: يحذف سجلها بالتتالي', async () => {
+  await rpc(ADMIN, `DELETE FROM ${S}.maintenance_tickets WHERE id=$1`, [TC])
+  const n = (await db.query(`SELECT count(*)::int c FROM ${S}.ticket_events WHERE ticket_id=$1`, [TC])).rows[0].c
+  if (n !== 0) throw new Error(`events left=${n}`)
+})
+await allowed('حذف تذكرة مفتوحة مسموح', async () => {
+  const id = (await mkTicket(ADMIN, ORG, { title: 'خطأ إدخال', customer_id: PCUST })).rows[0].id
+  const r = await rpc(ADMIN, `DELETE FROM ${S}.maintenance_tickets WHERE id=$1`, [id])
+  if (r.affectedRows !== 1) throw new Error('لم تُحذف')
+})
+await allowed('حذف العميل لا يحذف التذكرة (SET NULL) والتذكرة تبقى', async () => {
+  const c = (await db.query(`INSERT INTO ${S}.customers(organization_id,name,phone) VALUES ($1,'عميل مؤقت','1') RETURNING id`, [ORG])).rows[0].id
+  const id = (await mkTicket(ADMIN, ORG, { title: 'تذكرة عميل مؤقت', customer_id: c })).rows[0].id
+  await db.query(`DELETE FROM ${S}.customers WHERE id=$1`, [c])
+  const t = await tkRow(id)
+  if (!t || t.customer_id !== null) throw new Error(JSON.stringify(t))
+})
+await allowed('الترقيم تسلسلي بلا تكرار عبر كل التذاكر', async () => {
+  const r = (await db.query(`SELECT count(*)::int n, count(DISTINCT ticket_number)::int d FROM ${S}.maintenance_tickets`)).rows[0]
+  if (r.n !== r.d || r.n < 8) throw new Error(JSON.stringify(r))
+})
+
+// — تراجع الترحيل 11 —
+await db.query(`DELETE FROM ${S}.maintenance_tickets`)
+await allowed('سكربت تراجع الترحيل 11 يعمل', () => db.exec(file('supabase/rollback/20260711_maintenance_down.sql')))
+{
+  const r = await db.query(`
+    SELECT (SELECT count(*)::int FROM information_schema.tables WHERE table_schema='solar_energy_syria'
+              AND table_name IN ('warranties','ticket_counters','maintenance_tickets','ticket_events')) AS tables,
+           (SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+              WHERE n.nspname='solar_energy_syria' AND p.proname IN
+              ('create_ticket','set_ticket_status','void_warranty','tickets_assign_number','tickets_before_write',
+               'tickets_log_assignment','warranties_before_write')) AS funcs,
+           (SELECT count(*)::int FROM ${S}.team_members) AS team_left,
+           (SELECT count(*)::int FROM ${S}.projects) AS projects_left`)
+  const x = r.rows[0]
+  ok('التراجع يحذف جداول ودوال المرحلة 8 ويُبقي الفريق والمشاريع', x.tables === 0 && x.funcs === 0 && x.team_left >= 3 && x.projects_left >= 1, JSON.stringify(x))
+  ok('بصمة public/auth بعد تراجع الترحيل 11 كما كانت', (await fingerprint()) === beforeMaint)
+  await db.exec(file('supabase/migrations/20260711000011_maintenance.sql'))
+  await db.exec(file('supabase/rollback/20260711_maintenance_down.sql'))
+}
+
 // — تراجع الترحيل 10 —
 await allowed('سكربت تراجع الترحيل 10 يعمل', () => db.exec(file('supabase/rollback/20260711_projects_down.sql')))
 {

@@ -13,4 +13,4 @@ npm install --no-save @electric-sql/pglite && node supabase/checks/local-rls/run
 > `bootstrap.sql` يحاكي الجداول المشتركة فقط (`organizations`, `profiles`, `organization_members`,
 > `storage.buckets/objects`) ودالة `auth.uid()`؛ وهو **للاختبار المحلي فقط ولا يُشغَّل على أي قاعدة حقيقية**.
 
-آخر تشغيل (2026-11-29): **457 فحصاً ناجحاً · 0 فاشل** — يغطي الترحيلات 1–10 وتراجعاتها (المرحلة 7: مشاريع التركيب).
+آخر تشغيل (2026-11-29): **551 فحصاً ناجحاً · 0 فاشل** — يغطي الترحيلات 1–11 وتراجعاتها (المرحلة 8: الصيانة).

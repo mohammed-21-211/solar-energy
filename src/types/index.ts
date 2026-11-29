@@ -565,3 +565,74 @@ export interface ProjectTask {
   completed_at: string | null
   created_at: string
 }
+
+// ======================================================
+// الصيانة (المرحلة 8): الضمانات وتذاكر الصيانة. الفنيون = فريق العمل (TeamMember).
+// ======================================================
+export type WarrantyCoverage = 'product' | 'installation' | 'performance' | 'full'
+export type WarrantyStatus = 'active' | 'void'
+
+export interface Warranty {
+  id: string
+  organization_id: string
+  customer_id: string | null
+  project_id: string | null
+  item_name: string
+  serial_number: string
+  coverage_type: WarrantyCoverage
+  start_date: string
+  months: number
+  /** تُحسب في القاعدة (البداية + الأشهر)، شاملة */
+  end_date: string
+  status: WarrantyStatus
+  void_reason: string
+  voided_at: string | null
+  notes: string
+  created_at: string
+  updated_at: string
+}
+
+export type TicketStatus = 'open' | 'in_progress' | 'waiting_parts' | 'resolved' | 'closed' | 'cancelled'
+export type TicketCategory = 'inverter' | 'battery' | 'panels' | 'wiring' | 'monitoring' | 'cleaning' | 'inspection' | 'other'
+export type TicketType = 'corrective' | 'preventive'
+export type TicketPriority = 'low' | 'normal' | 'high' | 'urgent'
+
+export interface MaintenanceTicket {
+  id: string
+  organization_id: string
+  ticket_number: string
+  title: string
+  description: string
+  category: TicketCategory
+  ticket_type: TicketType
+  priority: TicketPriority
+  status: TicketStatus
+  customer_id: string | null
+  project_id: string | null
+  warranty_id: string | null
+  /** لقطة لحظة الإنشاء؛ null = بلا ضمان مرتبط */
+  warranty_covered: boolean | null
+  assignee_id: string | null
+  scheduled_date: string | null
+  governorate: string
+  site_address: string
+  resolution: string
+  resolved_at: string | null
+  closed_at: string | null
+  cancel_reason: string
+  created_at: string
+  updated_at: string
+}
+
+export type TicketEventKind = 'created' | 'status' | 'assigned' | 'note'
+
+export interface TicketEvent {
+  id: string
+  organization_id: string
+  ticket_id: string
+  kind: TicketEventKind
+  body: string
+  from_status: TicketStatus | null
+  to_status: TicketStatus | null
+  created_at: string
+}

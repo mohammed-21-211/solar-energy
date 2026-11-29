@@ -1,5 +1,5 @@
 import {
-  CalendarClock, FileText, FolderKanban, HardHat, Landmark, Layers, LayoutDashboard, Package, Receipt, Settings, ShoppingCart, Target, Users, Warehouse, type LucideIcon,
+  CalendarClock, FileText, FolderKanban, HardHat, Landmark, Layers, LayoutDashboard, Package, Receipt, Settings, ShieldCheck, ShoppingCart, Target, Users, Warehouse, Wrench, type LucideIcon,
 } from 'lucide-react'
 
 // ======================================================
@@ -51,6 +51,13 @@ export const DASHBOARD_NAV: NavGroup[] = [
     items: [
       { to: `${DASHBOARD_ROOT}/projects`, label: 'مشاريع التركيب', icon: FolderKanban },
       { to: `${DASHBOARD_ROOT}/team`, label: 'فريق العمل', icon: HardHat },
+    ],
+  },
+  {
+    label: 'الصيانة',
+    items: [
+      { to: `${DASHBOARD_ROOT}/maintenance`, label: 'تذاكر الصيانة', icon: Wrench },
+      { to: `${DASHBOARD_ROOT}/warranties`, label: 'الضمانات', icon: ShieldCheck },
     ],
   },
   {

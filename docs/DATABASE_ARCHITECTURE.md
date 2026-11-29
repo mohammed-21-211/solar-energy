@@ -234,7 +234,7 @@ solar_energy_syria.saved_calculations
 | العروض | `quotations`, `quotation_items` | ترقيم تسلسلي لكل مؤسسة، تثبيت سعر الصرف وقت الإصدار |
 | المبيعات | توسيع `orders` → أوامر بيع (customer_id, currency, payment_status…) + `payments` | التسعير يُحسب في الخادم (دالة RPC) — يغلق S1 |
 | المشاريع | `projects_install` (اسم مختلف لتجنّب الالتباس مع `public.projects`), `project_stages`, `project_tasks`, `project_expenses`, `employees` | |
-| الصيانة | `maintenance_tickets`, `maintenance_records`, `warranties` | |
+| الصيانة | `maintenance_tickets`, `ticket_events`, `ticket_counters`, `warranties` (الفنيون = `team_members`) | نُفِّذ في الترحيل 11 (`MAINTENANCE.md`): الحالة والإنشاء والإبطال عبر دوال، السجل إلحاقي، لقطة تغطية الضمان لحظة الفتح |
 | المالية | `expenses`, `supplier_payments` + Views للتقارير | ليس نظاماً محاسبياً قانونياً |
 | النظام | `notifications`, `audit_logs` (يُكتب عبر Triggers فقط) | |
 
@@ -288,6 +288,11 @@ solar_energy_syria.saved_calculations
 | Trigger | `team_members_updated_at`, `projects_assign_number`, `projects_before_update`, `projects_updated_at`, `project_stages_before_write`, `project_stages_updated_at`, `project_tasks_before_write`, `project_tasks_updated_at`, `project_members_after_delete`, و`project_{stages,tasks,members}_closed_guard` | 000010 ✅ مطبّق 2026-11-29 |
 | Policies | كلها لمدير المؤسسة فقط: `team_members`/`project_stages`/`project_members`/`project_tasks` كاملة؛ `projects`: قراءة + تعديل + حذف (للتخطيط/الملغى فقط) وبلا سياسة INSERT؛ `project_counters` بلا سياسة | 000010 ✅ مطبّق 2026-11-29 |
 | Grants | `projects`: `SELECT, DELETE` + `UPDATE` بأعمدة محددة (بلا status/project_number/order_id/organization_id)؛ الباقي `ALL` للمصادَقين (محكومة بالسياسات)؛ `project_counters` للـ service_role فقط؛ `EXECUTE` على الدوال الثلاث للمصادَقين فقط، ودوال الـ Trigger بلا `EXECUTE` لأحد | 000010 ✅ مطبّق 2026-11-29 |
+| Table | `warranties`, `ticket_counters`, `maintenance_tickets`, `ticket_events` | 000011 ✅ مطبّق 2026-11-29 |
+| Function | `create_ticket(uuid, jsonb)`, `set_ticket_status(uuid, text, text)`, `void_warranty(uuid, text)` (SECURITY DEFINER)، و`tickets_assign_number()` (SECURITY DEFINER، Trigger)، `tickets_log_assignment()` (SECURITY DEFINER، Trigger)، `tickets_before_write()`, `warranties_before_write()` | 000011 ✅ مطبّق 2026-11-29 |
+| Trigger | `warranties_before_write`, `warranties_updated_at`, `tickets_assign_number`, `tickets_before_write`, `tickets_updated_at`, `tickets_log_assignment` | 000011 ✅ مطبّق 2026-11-29 |
+| Policies | كلها لمدير المؤسسة فقط: `warranties` كاملة؛ `maintenance_tickets`: قراءة + تعديل + حذف (للمفتوحة/الملغاة فقط) وبلا سياسة INSERT؛ `ticket_events`: قراءة + إدراج `kind='note'` فقط؛ `ticket_counters` بلا سياسة | 000011 ✅ مطبّق 2026-11-29 |
+| Grants | `warranties`: `SELECT, DELETE` + `INSERT`/`UPDATE` بأعمدة محددة (بلا status/end_date/void_*)؛ `maintenance_tickets`: `SELECT, DELETE` + `UPDATE` بأعمدة محددة (بلا status/ticket_number/ارتباطات/warranty_covered)؛ `ticket_events`: `SELECT` + `INSERT(organization_id, ticket_id, kind, body)` فقط؛ `EXECUTE` على الدوال الثلاث للمصادَقين، ودوال الـ Trigger بلا `EXECUTE` لأحد | 000011 ✅ مطبّق 2026-11-29 |
 
 ### الاعتماد على كائنات مشتركة (قراءة فقط)
 `public.organizations(id)`, `public.profiles(id, email, full_name, phone, created_at)`, `public.organization_members(organization_id, user_id, role)`, `auth.uid()`.
@@ -409,3 +414,17 @@ select version, name from supabase_migrations.schema_migrations order by version
 - **تحقّق حيّ بعد التطبيق (قراءة فقط):** RLS مفعّل على الجداول الستة؛ `authenticated` على `projects` بـ `SELECT, DELETE` فقط (بلا INSERT) وبلا UPDATE على عمود `status`؛ `anon` بلا `SELECT`؛
   `project_counters` غير مقروء؛ `create_project` للمصادَقين فقط (بلا `anon`).
 - **التراجع:** `supabase/rollback/20260711_projects_down.sql`.
+
+### 2026-11-29: فحص القاعدة الحيّة قبل الترحيل 11 (الصيانة) — قراءة فقط
+- **النتيجة:** لا تعارض أسماء (لا `maintenance_tickets`/`ticket_events`/`ticket_counters`/`warranties` ولا دوال `create_ticket`/`set_ticket_status`/`void_warranty`)؛
+  33 كائناً في schema المشروع (29 جدولاً بعد المرحلة 7)؛ صفر صفوف في الفريق والمشاريع والعملاء والطلبات.
+- **جُرّب محلياً (PGlite):** 551 فحصاً ناجحاً، منها 94 جديداً للترحيل 11 (تطبيق وإعادة تطبيق، بصمة `public`/`auth`/`storage` متطابقة، العزل والخصوصية،
+  الانتقالات وشروطها، التجميد، لقطة التغطية، السجل الإلحاقي، التراجع). 
+- **عند التطبيق:** بصمة `isolation_fingerprint.sql` قبل/بعد، ثم `supabase db query --linked -f supabase/migrations/20260711000011_maintenance.sql` (لا `db push`).
+- **التراجع:** `supabase/rollback/20260711_maintenance_down.sql`.
+
+### 2026-11-29: تطبيق الترحيل 11 (الصيانة) بموافقة صاحب المشروع
+- **الطريقة:** `supabase db query --linked -f <ملف>`؛ لم يُستخدم `db push`.
+- **إثبات العزل:** بصمة `isolation_fingerprint.sql` قبل وبعد **متطابقة** (columns / funcs / policies / schemas / triggers).
+- **تحقّق صلاحيات حيّ:** RLS مفعّل على الجداول الأربعة؛ `authenticated` بلا INSERT على التذاكر وبلا UPDATE على عمود `status`، بلا INSERT على `end_date`، بلا UPDATE/DELETE على السجل، بلا SELECT على العدّاد؛ `anon` بلا SELECT ولا EXECUTE؛ دوال الإنشاء/الحالة/الإبطال `EXECUTE` للمصادَقين.
+- **فحص سلوك حيّ بدخول المدير (معاملة أُلغيت، 0 صفوف متبقية):** نهاية الضمان بعد 12 شهراً، التغطية مثبَّتة، بدء المعالجة بلا فني مرفوض، حل وإغلاق، سجل من 5 أحداث، تعديل المغلقة مرفوض (`TICKET_CLOSED`)، تغيير الحالة مباشرة مرفوض.

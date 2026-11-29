@@ -105,3 +105,21 @@ describe('وحدة مشاريع التركيب', () => {
     expect(buildBreadcrumbs('/admin/team')[1]).toEqual({ label: 'فريق العمل' })
   })
 })
+
+describe('وحدة الصيانة', () => {
+  it('مجموعة «الصيانة» تضم التذاكر والضمانات قبل المالية', async () => {
+    const { DASHBOARD_NAV } = await import('./navigation')
+    const labels = DASHBOARD_NAV.map(g => g.label)
+    expect(labels.indexOf('الصيانة')).toBeGreaterThan(labels.indexOf('التنفيذ'))
+    expect(labels.indexOf('الصيانة')).toBeLessThan(labels.indexOf('المالية'))
+    expect(DASHBOARD_NAV.find(g => g.label === 'الصيانة')?.items.map(i => i.to)).toEqual(['/admin/maintenance', '/admin/warranties'])
+  })
+
+  it('صفحة التذكرة تطابق قسم الصيانة في المسار', () => {
+    expect(buildBreadcrumbs('/admin/maintenance/abc')).toEqual([
+      { label: 'لوحة التحكم', to: '/admin' },
+      { label: 'تذاكر الصيانة' },
+    ])
+    expect(buildBreadcrumbs('/admin/warranties')[1]).toEqual({ label: 'الضمانات' })
+  })
+})

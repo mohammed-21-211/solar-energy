@@ -432,7 +432,7 @@ export function projectErrorMessage(raw: string | null | undefined): string {
   if (/TOO_MANY_STAGES/.test(m)) return 'الحد الأقصى ٣٠ مرحلة للمشروع'
   if (/FIELD_TOO_LONG/.test(m)) return 'أحد الحقول أطول من المسموح'
   if (/project_members_pkey/.test(m)) return 'العضو في فريق المشروع بالفعل'
-  if (/project_members_member_fk|RESTRICT setting/.test(m)) return 'هذا العضو شارك في مشاريع ولا يُحذف. أرشِفه بدلاً من ذلك'
+  if (/project_members_member_fk|tickets_assignee_fk|RESTRICT setting/.test(m)) return 'هذا العضو مرتبط بمشاريع أو تذاكر صيانة ولا يُحذف. أرشِفه بدلاً من ذلك'
   if (/projects_dates_order/.test(m)) return 'موعد التسليم قبل موعد البدء'
   if (/project_stages_dates_order/.test(m)) return 'نهاية المرحلة قبل بدايتها'
   if (/projects_budget_valid/.test(m)) return 'الميزانية غير صالحة'
