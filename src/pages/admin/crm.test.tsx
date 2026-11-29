@@ -49,6 +49,11 @@ const list = (key: 'customers' | 'leads' | 'followUps' | 'contacts' | 'activitie
   [key]: state[key], isLoading: false, error: null, missingTable: state.missingTable, refetch: vi.fn(),
 })
 
+// عروض الأسعار (بطاقة في ملف العميل): بلا عروض هنا، ولا اتصال بـ Supabase
+vi.mock('../../hooks/useQuotes', () => ({
+  useQuotes: () => ({ quotes: [], isLoading: false, error: null, missingTable: false, refetch: vi.fn() }),
+}))
+
 vi.mock('../../hooks/useCrm', () => ({
   useCustomers: () => list('customers')(),
   useLeads: () => list('leads')(),

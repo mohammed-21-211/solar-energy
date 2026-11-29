@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  ArrowLeftRight, Calendar, CalendarPlus, Mail, MessageCircle, Phone, Send, StickyNote, UserCheck, UserPlus, Users,
+  ArrowLeftRight, Calendar, CalendarPlus, FileText, Mail, MessageCircle, Phone, Send, StickyNote, UserCheck, UserPlus, Users,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useCrmActions, useFollowUps, useLeadActivities } from '../../hooks/useCrm'
@@ -119,6 +119,9 @@ export default function LeadDetailDrawer({ lead, open, onClose, onChanged, onEdi
         footer={
           <>
             <Button variant="danger" onClick={() => setDeleteOpen(true)}>حذف</Button>
+            <Link to={`/admin/quotes/new?lead=${lead.id}`} className="btn-secondary text-sm inline-flex items-center gap-1.5">
+              <FileText className="w-4 h-4" aria-hidden /> عرض سعر
+            </Link>
             <Button variant="secondary" onClick={() => onEdit(lead)}>تعديل البيانات</Button>
           </>
         }

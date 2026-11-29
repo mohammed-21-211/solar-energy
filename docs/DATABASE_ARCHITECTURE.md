@@ -99,6 +99,27 @@
 - حذف العميل يحذف جهات اتصاله ومتابعاته ويفصل عملاءه المحتملين دون مسّ `organization_id` (`ON DELETE SET NULL (customer_id)`).
 - التراجع يحذف كل كائنات المرحلة 4 ويُبقي ما قبلها سليماً وبصمة الجداول المشتركة كما كانت.
 
+### فحص القاعدة الحيّة قبل المرحلة 5 (2026-11-29 — قراءة فقط)
+| البند | النتيجة |
+|---|---|
+| كائنات schema المشروع | 18: 13 جدولاً من قبل + `customers, customer_contacts, follow_ups, lead_activities, leads` (و`low_stock_products, memberships, profiles` Views) |
+| الدوال | 11، منها `convert_lead_to_customer, log_lead_stage_change, leads_before_write, follow_ups_before_write` |
+| تعارض أسماء مع العروض | **صفر** (`quotes, quote_items, quote_counters, quote_settings` غير موجودة) |
+| عدد الصفوف | 0 منتجات / 0 عملاء / 0 عملاء محتملين — لا بيانات تُنقل |
+| قيود `products` | المفتاح الأساسي فقط (لا `UNIQUE(organization_id, id)`) ⇒ التحقق من انتماء المنتج للمؤسسة داخل `save_quote` بدل مفتاح مركّب |
+| إصدار PostgreSQL | 17.11 |
+
+### تجربة محلية لترحيل المرحلة 5 — العروض (2026-11-29 — PGlite، بلا اتصال بالقاعدة المشتركة)
+`supabase/checks/local-rls/run.mjs` — **214 فحصاً ناجحاً · 0 فاشل** (كانت 142 قبل المرحلة 5):
+- الترحيل 8 يُطبَّق ويُعاد تطبيقه بلا أخطاء، وبصمة `public`/`auth`/`storage` قبله وبعده **متطابقة**، وكذلك بعد تراجعه.
+- **الحساب في الخادم**: مجموع 2,500,000 − خصم 10% (250,000) + ضريبة 5% (112,500) = 2,362,500؛ تقريب الليرة بلا كسور؛ عرض بالدولار 301.50 − 1.50 = 300.00؛ تكلفة بالدولار تُحوَّل بالضرب وبالليرة بالقسمة على سعر الصرف المثبَّت، والبند بلا تكلفة يُعدّ ولا يُختلق له رقم. **الأرقام نفسها تُختبر في `src/lib/quotes.test.ts`** فيتطابق حساب المتصفح مع الخادم.
+- **الرفض**: دولار بلا سعر صرف، تكلفة بعملة مختلفة بلا سعر صرف، عرض بلا بنود، كمية صفر، سعر سالب، مستلم فارغ، خصم يتجاوز المجموع أو نسبة فوق 100%، عملة غير مدعومة، وعميل/عميل محتمل/منتج من مؤسسة أخرى — كلها برسائل واضحة، ولا يبقى عرض ناقص.
+- **الخصوصية**: الزائر مرفوض، والعميل المسجّل لا يرى عرضاً ولا بنداً ولا إعدادات (فيها التكلفة)، ومدير مؤسسة أخرى لا يرى ولا يحذف ولا ينشئ ولا يعدّل باسمنا ولا يغيّر حالة عرضنا.
+- **لا كتابة مباشرة**: إدراج وتعديل `quotes` و`quote_items` مرفوضان حتى للمدير، وعدّاد الترقيم لا يُقرأ ولا يُكتب من API.
+- **الترقيم**: تسلسلي `Q-2026-0001`، لا يُعاد استخدام رقم محذوف، لا يتغير ولا يُفرض يدوياً، وبادئة مخصّصة تُطبَّق على الجديد.
+- **الحالات**: مسودة ← مُرسل ← مقبول/مرفوض فقط؛ الإصدار يضبط `issued_at` ويقدّم العميل المحتمل إلى «عرض سعر» بسجل نشاط ولا يُرجع من هو في «تفاوض»؛ العرض الصادر لا يُعدَّل (`QUOTE_LOCKED`) ولا يُحذف؛ المسودة تُحذف مع بنودها.
+- حذف العميل يفصل العرض ويُبقي اسم المستلم. التراجع يحذف كل كائنات المرحلة 5 ويُبقي العملاء المحتملين.
+
 ### تجربة محلية لترحيلَي R4 (2026-11-28 — PGlite، بلا اتصال بالقاعدة المشتركة)
 `supabase/checks/local-rls/` — 29 فحصاً ناجحاً · 0 فاشل:
 - الترحيلان 3 و4 يُطبَّقان ويُعاد تطبيقهما بلا أخطاء، وبصمة `public`/`auth` قبلهما وبعدهما **متطابقة**.
@@ -212,6 +233,11 @@ solar_energy_syria.saved_calculations
 | Trigger | `customers_updated_at`, `leads_before_write`, `leads_updated_at`, `leads_log_stage_change`, `follow_ups_before_write`, `follow_ups_updated_at` | 000007 ✅ مطبّق 2026-11-29 |
 | Policies | 6 سياسات، كلها لمدير المؤسسة فقط (لا قراءة عامة إطلاقاً)؛ `lead_activities`: قراءة + إدراج للملاحظات اليدوية فقط (بلا UPDATE/DELETE) | 000007 ✅ مطبّق 2026-11-29 |
 | Grants | سحب الصلاحيات الافتراضية عن `anon`/`authenticated` ثم منح صريح: `ALL` على 4 جداول، و`SELECT, INSERT` فقط على `lead_activities`؛ دوال الـ Trigger بلا `EXECUTE` لأحد | 000007 ✅ مطبّق 2026-11-29 |
+| Table | `quote_settings`, `quote_counters`, `quotes`, `quote_items` | 000008 ✅ مطبّق 2026-11-29 |
+| Function | `save_quote(uuid, uuid, jsonb)`, `set_quote_status(uuid, text)` (SECURITY DEFINER)، `quotes_assign_number()` (SECURITY DEFINER، Trigger)، `quotes_freeze_number()` | 000008 ✅ مطبّق 2026-11-29 |
+| Trigger | `quote_settings_updated_at`, `quotes_updated_at`, `quotes_assign_number`, `quotes_freeze_number` | 000008 ✅ مطبّق 2026-11-29 |
+| Policies | 4 سياسات، كلها لمدير المؤسسة فقط: `quote_settings` كاملة، و`quotes` قراءة + حذف المسودات فقط، و`quote_items` قراءة فقط؛ `quote_counters` بلا أي سياسة (لا وصول من API) | 000008 ✅ مطبّق 2026-11-29 |
+| Grants | سحب الصلاحيات الافتراضية ثم منح صريح: `ALL` على `quote_settings`، و`SELECT, DELETE` على `quotes`، و`SELECT` على `quote_items`؛ لا شيء على `quote_counters`؛ `EXECUTE` على الدالتين للمصادَقين فقط | 000008 ✅ مطبّق 2026-11-29 |
 
 ### الاعتماد على كائنات مشتركة (قراءة فقط)
 `public.organizations(id)`, `public.profiles(id, email, full_name, phone, created_at)`, `public.organization_members(organization_id, user_id, role)`, `auth.uid()`.

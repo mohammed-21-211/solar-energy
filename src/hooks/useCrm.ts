@@ -23,7 +23,7 @@ interface ListState<T> {
 type Filter = { column: string; value: string } | undefined
 
 /** قراءة قائمة من جدول CRM لمؤسسة المشروع (مع فلتر اختياري وترتيب) */
-function useOrgList<T>(
+export function useOrgList<T>(
   table: string, order: { column: string; ascending: boolean }, filter?: Filter, limit?: number, enabled = true,
 ) {
   const [state, setState] = useState<ListState<T>>({ items: [], isLoading: enabled, error: null, missingTable: false })

@@ -4,6 +4,7 @@ import { cleanup } from '@testing-library/react'
 
 afterEach(() => {
   cleanup()
-  localStorage.clear()
-  document.documentElement.className = ''
+  // اختبارات بيئة node (مثل توليد PDF) لا تملك localStorage ولا document
+  if (typeof localStorage !== 'undefined') localStorage.clear()
+  if (typeof document !== 'undefined') document.documentElement.className = ''
 })

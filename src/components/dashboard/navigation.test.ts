@@ -52,3 +52,19 @@ describe('وحدة العملاء (CRM)', () => {
     expect(buildBreadcrumbs('/admin/follow-ups')[1]).toEqual({ label: 'المتابعات' })
   })
 })
+
+describe('وحدة عروض الأسعار', () => {
+  it('العنصر في مجموعة «المبيعات والمخزون» قبل الطلبات', async () => {
+    const { DASHBOARD_NAV } = await import('./navigation')
+    const group = DASHBOARD_NAV.find(g => g.label === 'المبيعات والمخزون')
+    const paths = group?.items.map(i => i.to) ?? []
+    expect(paths).toContain('/admin/quotes')
+    expect(paths.indexOf('/admin/quotes')).toBeLessThan(paths.indexOf('/admin/orders'))
+  })
+
+  it('صفحات العرض الفرعية (جديد، تفاصيل، تعديل) تطابق قسم عروض الأسعار', () => {
+    for (const path of ['/admin/quotes', '/admin/quotes/new', '/admin/quotes/abc', '/admin/quotes/abc/edit']) {
+      expect(buildBreadcrumbs(path)).toEqual([{ label: 'لوحة التحكم', to: '/admin' }, { label: 'عروض الأسعار' }])
+    }
+  })
+})

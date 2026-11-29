@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Archive, ArchiveRestore, ArrowRight, CalendarPlus, Pencil, Plus, Star, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowRight, CalendarPlus, FilePlus2, Pencil, Plus, Star, Trash2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useCrmActions, useCustomerContacts, useCustomers, useFollowUps, useLeads } from '../../hooks/useCrm'
+import { useQuotes } from '../../hooks/useQuotes'
+import { effectiveStatus } from '../../lib/quotes'
 import {
   CONTACT_SOURCES, CUSTOMER_TYPES, EMPTY_CONTACT_FORM, governorateLabel, hasAnyError, validateContact,
   whatsappLink, type ContactErrors, type ContactForm,
@@ -16,6 +18,7 @@ import { Checkbox, Field, Input } from '../../components/ui/Field'
 import { EmptyState, ErrorState } from '../../components/ui/States'
 import { SkeletonRows } from '../../components/ui/Skeleton'
 import { FollowUpDialog, FollowUpList, StageBadge } from '../../components/crm/CrmBits'
+import { QuoteStatusBadge } from '../../components/quotes/QuoteBits'
 import CustomerDrawer from '../../components/crm/CustomerDrawer'
 import type { CustomerContact } from '../../types'
 
@@ -28,6 +31,7 @@ export default function AdminCustomerDetail() {
   const navigate = useNavigate()
   const { customers, isLoading, error, refetch } = useCustomers()
   const contacts = useCustomerContacts(id)
+  const { quotes } = useQuotes()
   const followUps = useFollowUps({ customerId: id }, Boolean(id))
   const { leads } = useLeads()
   const { updateCustomer, deleteCustomer, createContact, deleteContact, isSubmitting } = useCrmActions()
@@ -190,6 +194,31 @@ export default function AdminCustomerDetail() {
                     {l.expected_value != null && <p className="text-sm text-fg-muted nums">{formatCurrency(l.expected_value, l.currency)}</p>}
                   </div>
                   <StageBadge stage={l.stage} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+
+        <Card
+          title="عروض الأسعار"
+          action={
+            <Link to={`/admin/quotes/new?customer=${customer.id}`} className="btn-secondary text-sm inline-flex items-center gap-1.5">
+              <FilePlus2 className="w-4 h-4" aria-hidden /> عرض جديد
+            </Link>
+          }
+        >
+          {quotes.filter(q => q.customer_id === customer.id).length === 0 ? (
+            <p className="text-sm text-neutral-600">لا توجد عروض أسعار لهذا العميل.</p>
+          ) : (
+            <ul className="divide-y divide-line">
+              {quotes.filter(q => q.customer_id === customer.id).map(q => (
+                <li key={q.id} className="py-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <Link to={`/admin/quotes/${q.id}`} dir="ltr" className="font-mono text-xs text-primary-700 hover:underline">{q.quote_number}</Link>
+                    <p className="text-sm text-fg-muted nums">{formatCurrency(q.total, q.currency)}</p>
+                  </div>
+                  <QuoteStatusBadge status={effectiveStatus(q)} />
                 </li>
               ))}
             </ul>

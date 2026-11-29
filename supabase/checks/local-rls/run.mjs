@@ -635,6 +635,278 @@ await asRole('authenticated', ADMIN, async () => {
     l.rows.length === 1 && l.rows[0].customer_id === null && l.rows[0].organization_id === ORG, JSON.stringify(l.rows))
 })
 
+// ---------- 6.9) المرحلة 5: عروض الأسعار (الترحيل 8) ----------
+const beforeQuotes = await fingerprint()
+await allowed('الترحيل 8 (العروض) يُطبَّق بلا أخطاء',
+  () => db.exec(file('supabase/migrations/20260711000008_quotes.sql')))
+await allowed('إعادة تطبيق الترحيل 8 (idempotent)',
+  () => db.exec(file('supabase/migrations/20260711000008_quotes.sql')))
+ok('الترحيل 8 لا ينشئ شيئاً خارج schema المشروع', (await fingerprint()) === beforeQuotes)
+
+let QC, QL, QP, OTHER_QP
+await allowed('تجهيز عميل وعميل محتمل ومنتج للعروض', async () => {
+  await asRole('authenticated', ADMIN, async () => {
+    QC = (await db.query(`INSERT INTO ${S}.customers(organization_id,name,phone) VALUES ($1,'مصنع الأمل','0911000111') RETURNING id`, [ORG])).rows[0].id
+    QL = (await db.query(`INSERT INTO ${S}.leads(organization_id,name,phone) VALUES ($1,'محتمل العروض','0911222333') RETURNING id`, [ORG])).rows[0].id
+    QP = (await db.query(`INSERT INTO ${S}.products(organization_id,name,price,category) VALUES ($1,'بطارية ليثيوم',9000000,'battery') RETURNING id`, [ORG])).rows[0].id
+  })
+  OTHER_QP = (await db.query(`INSERT INTO ${S}.products(organization_id,name,price,category) VALUES ($1,'منتج غريب',1,'panel') RETURNING id`, [OTHER_ORG])).rows[0].id
+})
+
+const quoteItem = (o = {}) => ({ name: 'لوح 550W', quantity: 2, unit_price: 1000000, ...o })
+const saveQuote = (uid, org, id, data) => asRole('authenticated', uid, () =>
+  db.query(`SELECT ${S}.save_quote($1, $2, $3::jsonb) AS id`, [org, id, JSON.stringify(data)]))
+const quoteRow = id => db.query(`SELECT * FROM ${S}.quotes WHERE id=$1`, [id]).then(r => r.rows[0])
+const rpcError = async fn => { try { await fn(); return '' } catch (e) { return e.message } }
+
+// — الحساب في الخادم: ليرة، خصم نسبة، ضريبة، تكلفة بالدولار مع بند بلا تكلفة —
+let Q1
+await allowed('المدير ينشئ عرضاً بالليرة بنسبة خصم وضريبة', async () => {
+  const r = await saveQuote(ADMIN, ORG, null, {
+    customer_id: QC, lead_id: QL, recipient_name: 'مصنع الأمل', recipient_phone: '0911000111',
+    currency: 'SYP', exchange_rate: 14000, discount_type: 'percent', discount_value: 10, tax_rate: 5,
+    items: [
+      quoteItem({ product_id: QP, unit_cost: 50, cost_currency: 'USD' }),
+      quoteItem({ name: 'تركيب', quantity: 1.5, unit_price: 333333 }),
+    ],
+  })
+  Q1 = r.rows[0].id
+})
+{
+  const q = await quoteRow(Q1)
+  const items = (await db.query(`SELECT position, line_total FROM ${S}.quote_items WHERE quote_id=$1 ORDER BY position`, [Q1])).rows
+  ok('المجاميع محسوبة في الخادم (مجموع 2,500,000 − خصم 250,000 + ضريبة 112,500 = 2,362,500)',
+    +q.subtotal === 2500000 && +q.discount_amount === 250000 && +q.tax_amount === 112500 && +q.total === 2362500, JSON.stringify(q))
+  ok('تقريب الليرة بلا كسور: 1.5 × 333,333 = 500,000', +items[1].line_total === 500000 && +items[0].line_total === 2000000, JSON.stringify(items))
+  ok('التكلفة بالدولار تُحوَّل بالسعر المثبَّت (2 × 50$ × 14000 = 1,400,000) والبند بلا تكلفة يُعدّ',
+    +q.cost_total === 1400000 && q.uncosted_items === 1, `${q.cost_total}/${q.uncosted_items}`)
+  ok('الحالة مسودة والعرض مسجَّل باسم المنشئ', q.status === 'draft' && q.created_by === ADMIN && q.issued_at === null)
+  const year = new Date().getFullYear()
+  ok('الترقيم التسلسلي: Q-السنة-0001', q.quote_number === `Q-${year}-0001`, q.quote_number)
+}
+
+// — عرض بالدولار: خصم مبلغ، تكلفة بالليرة تُحوَّل بالقسمة —
+let Q2
+await allowed('عرض بالدولار بخصم مبلغ وتكلفة بالليرة', async () => {
+  Q2 = (await saveQuote(ADMIN, ORG, null, {
+    recipient_name: 'زبون دولار', currency: 'USD', exchange_rate: 14000, discount_type: 'amount', discount_value: 1.5,
+    items: [{ name: 'عاكس', quantity: 3, unit_price: 100.5, unit_cost: 700000, cost_currency: 'SYP' }],
+  })).rows[0].id
+})
+{
+  const q = await quoteRow(Q2)
+  ok('عرض الدولار: 301.50 − 1.50 = 300.00 وتكلفة 3 × 700000/14000 = 150.00',
+    +q.subtotal === 301.5 && +q.discount_amount === 1.5 && +q.total === 300 && +q.cost_total === 150 && q.uncosted_items === 0, JSON.stringify(q))
+  ok('الرقم التالي 0002', q.quote_number.endsWith('-0002'), q.quote_number)
+}
+
+// — الرفض والتحقق —
+for (const [label, data, pattern] of [
+  ['عرض بالدولار بلا سعر صرف مرفوض', { recipient_name: 'س', currency: 'USD', items: [quoteItem()] }, /RATE_REQUIRED/],
+  ['تكلفة بعملة مختلفة بلا سعر صرف مرفوضة', { recipient_name: 'س', items: [quoteItem({ unit_cost: 5, cost_currency: 'USD' })] }, /RATE_REQUIRED/],
+  ['عرض بلا بنود مرفوض', { recipient_name: 'س', items: [] }, /QUOTE_NEEDS_ITEMS/],
+  ['كمية صفر مرفوضة', { recipient_name: 'س', items: [quoteItem({ quantity: 0 })] }, /INVALID_QUANTITY/],
+  ['سعر سالب مرفوض', { recipient_name: 'س', items: [quoteItem({ unit_price: -1 })] }, /INVALID_PRICE/],
+  ['اسم المستلم الفارغ مرفوض', { recipient_name: '  ', items: [quoteItem()] }, /RECIPIENT_REQUIRED/],
+  ['خصم مبلغ يتجاوز المجموع مرفوض', { recipient_name: 'س', discount_type: 'amount', discount_value: 9999999999, items: [quoteItem()] }, /DISCOUNT_EXCEEDS_SUBTOTAL/],
+  ['نسبة خصم فوق 100% مرفوضة', { recipient_name: 'س', discount_type: 'percent', discount_value: 150, items: [quoteItem()] }, /DISCOUNT_EXCEEDS_SUBTOTAL/],
+  ['عملة غير مدعومة مرفوضة', { recipient_name: 'س', currency: 'EUR', items: [quoteItem()] }, /INVALID_CURRENCY/],
+  ['عميل من مؤسسة أخرى مرفوض', { recipient_name: 'س', customer_id: OTHER_CUST, items: [quoteItem()] }, /CUSTOMER_NOT_FOUND/],
+  ['عميل محتمل من مؤسسة أخرى مرفوض', { recipient_name: 'س', lead_id: OTHER_LEAD, items: [quoteItem()] }, /LEAD_NOT_FOUND/],
+  ['منتج من مؤسسة أخرى مرفوض', { recipient_name: 'س', items: [quoteItem({ product_id: OTHER_QP })] }, /PRODUCT_NOT_FOUND/],
+]) {
+  const msg = await rpcError(() => saveQuote(ADMIN, ORG, null, data))
+  ok(label, pattern.test(msg), `(${msg.slice(0, 70)})`)
+}
+{
+  const count = await db.query(`SELECT count(*)::int c FROM ${S}.quotes`)
+  ok('الرفض لا يترك عروضاً ناقصة ولا يحرق أرقاماً في الجداول', count.rows[0].c === 2, String(count.rows[0].c))
+}
+
+// — الصلاحيات —
+for (const [label, uid, org] of [
+  ['العميل المسجّل لا ينشئ عروضاً', CUSTOMER, ORG],
+  ['مدير مؤسسة أخرى لا ينشئ عروضاً باسم مؤسستنا', OTHER_ADMIN, ORG],
+]) {
+  const msg = await rpcError(() => saveQuote(uid, org, null, { recipient_name: 'س', items: [quoteItem()] }))
+  ok(label, /NOT_AUTHORIZED/.test(msg), `(${msg.slice(0, 60)})`)
+}
+{
+  const msg = await rpcError(() => saveQuote(OTHER_ADMIN, OTHER_ORG, Q1, { recipient_name: 'س', items: [quoteItem()] }))
+  ok('مدير مؤسسة أخرى لا يعدّل عرضنا بتمرير مؤسسته', /QUOTE_NOT_FOUND/.test(msg), `(${msg.slice(0, 60)})`)
+}
+await denied('الزائر لا ينفّذ save_quote', () => asRole('anon', null, () =>
+  db.query(`SELECT ${S}.save_quote($1, NULL, '{}'::jsonb)`, [ORG])))
+await denied('الزائر لا يقرأ العروض', () => asRole('anon', null, () => db.query(`SELECT count(*) FROM ${S}.quotes`)))
+await denied('الزائر لا يقرأ بنود العروض', () => asRole('anon', null, () => db.query(`SELECT count(*) FROM ${S}.quote_items`)))
+await asRole('authenticated', CUSTOMER, async () => {
+  const q = await db.query(`SELECT count(*)::int c FROM ${S}.quotes`)
+  const i = await db.query(`SELECT count(*)::int c FROM ${S}.quote_items`)
+  ok('العميل المسجّل لا يرى أي عرض ولا بند (فيها الربح)', q.rows[0].c === 0 && i.rows[0].c === 0)
+})
+await asRole('authenticated', OTHER_ADMIN, async () => {
+  const seen = await db.query(`SELECT count(*)::int c FROM ${S}.quotes WHERE organization_id=$1`, [ORG])
+  const del = await db.query(`DELETE FROM ${S}.quotes WHERE organization_id=$1`, [ORG])
+  ok('مدير مؤسسة أخرى لا يرى عروضنا ولا يحذفها', seen.rows[0].c === 0 && del.affectedRows === 0)
+})
+
+// — لا كتابة مباشرة: الكتابة عبر الدالة حصراً —
+await denied('لا إدراج مباشر في quotes حتى للمدير', () => asRole('authenticated', ADMIN, () =>
+  db.query(`INSERT INTO ${S}.quotes(organization_id,recipient_name) VALUES ($1,'تحايل')`, [ORG])))
+await denied('لا تعديل مباشر لمجاميع العرض', () => asRole('authenticated', ADMIN, () =>
+  db.query(`UPDATE ${S}.quotes SET total = 1 WHERE id=$1`, [Q1])))
+await denied('لا إدراج مباشر في quote_items', () => asRole('authenticated', ADMIN, () =>
+  db.query(`INSERT INTO ${S}.quote_items(organization_id,quote_id,position,name,quantity,unit_price) VALUES ($1,$2,9,'x',1,1)`, [ORG, Q1])))
+await denied('لا تعديل مباشر لبنود العرض', () => asRole('authenticated', ADMIN, () =>
+  db.query(`UPDATE ${S}.quote_items SET unit_price = 1 WHERE quote_id=$1`, [Q1])))
+await denied('عدّاد الترقيم لا يُقرأ ولا يُكتب من API', () => asRole('authenticated', ADMIN, () =>
+  db.query(`SELECT * FROM ${S}.quote_counters`)))
+
+// — ثبات الرقم —
+for (const [label, q, pattern] of [
+  ['تغيير رقم العرض مرفوض', `UPDATE ${S}.quotes SET quote_number='X-1' WHERE id='${Q1}'`, /QUOTE_NUMBER_IMMUTABLE/],
+  ['فرض رقم يدوي عند الإنشاء مرفوض', `INSERT INTO ${S}.quotes(organization_id,recipient_name,quote_number) VALUES ('${ORG}','س','Q-1')`, /QUOTE_NUMBER_AUTO/],
+  ['عرض بالدولار بلا سعر صرف مرفوض بقيد القاعدة', `INSERT INTO ${S}.quotes(organization_id,recipient_name,currency) VALUES ('${ORG}','س','USD')`, /quotes_usd_needs_rate/],
+  ['ربط عرض بعميل من مؤسسة أخرى مرفوض بالمفتاح المركّب', `INSERT INTO ${S}.quotes(organization_id,recipient_name,customer_id) VALUES ('${ORG}','س','${OTHER_CUST}')`, /foreign key|violates/i],
+]) {
+  const msg = await rpcError(() => db.query(q))
+  ok(label, pattern.test(msg), `(${msg.slice(0, 70)})`)
+}
+
+// — تعديل المسودة يستبدل البنود ويعيد الحساب —
+await allowed('المدير يعدّل المسودة', () => saveQuote(ADMIN, ORG, Q1, {
+  customer_id: QC, lead_id: QL, recipient_name: 'مصنع الأمل', currency: 'SYP', tax_rate: 0,
+  items: [quoteItem({ quantity: 1, unit_price: 500000 })],
+}))
+{
+  const q = await quoteRow(Q1)
+  const n = await db.query(`SELECT count(*)::int c FROM ${S}.quote_items WHERE quote_id=$1`, [Q1])
+  ok('التعديل يستبدل البنود ويعيد الحساب ويبقي الرقم',
+    n.rows[0].c === 1 && +q.total === 500000 && q.cost_total === null && q.uncosted_items === 1 && q.quote_number.endsWith('-0001'), JSON.stringify(q))
+}
+
+// — حالات العرض والإصدار —
+for (const [label, id, status, pattern] of [
+  ['مسودة ⇒ مقبول مباشرة مرفوض', Q1, 'accepted', /INVALID_TRANSITION/],
+  ['حالة غير معروفة مرفوضة', Q1, 'archived', /INVALID_TRANSITION/],
+]) {
+  const msg = await rpcError(() => asRole('authenticated', ADMIN, () => db.query(`SELECT ${S}.set_quote_status($1,$2)`, [id, status])))
+  ok(label, pattern.test(msg), `(${msg.slice(0, 60)})`)
+}
+for (const [label, uid] of [['العميل المسجّل لا يغيّر حالة عرض', CUSTOMER], ['مدير مؤسسة أخرى لا يغيّر حالة عرضنا', OTHER_ADMIN]]) {
+  const msg = await rpcError(() => asRole('authenticated', uid, () => db.query(`SELECT ${S}.set_quote_status($1,'sent')`, [Q1])))
+  ok(label, /NOT_AUTHORIZED/.test(msg), `(${msg.slice(0, 60)})`)
+}
+await denied('الزائر لا ينفّذ set_quote_status', () => asRole('anon', null, () =>
+  db.query(`SELECT ${S}.set_quote_status($1,'sent')`, [Q1])))
+
+await asRole('authenticated', ADMIN, async () => {
+  await db.query(`SELECT ${S}.set_quote_status($1,'sent')`, [Q1])
+})
+{
+  const q = await quoteRow(Q1)
+  const lead = await db.query(`SELECT stage FROM ${S}.leads WHERE id=$1`, [QL])
+  const act = await db.query(`SELECT count(*)::int c FROM ${S}.lead_activities WHERE lead_id=$1 AND activity_type='stage_change' AND to_stage='quoted'`, [QL])
+  ok('الإصدار يسجّل issued_at ويقدّم العميل المحتمل إلى «عرض سعر» مع سجل النشاط',
+    q.status === 'sent' && q.issued_at !== null && lead.rows[0].stage === 'quoted' && act.rows[0].c === 1, JSON.stringify({ s: q.status, l: lead.rows[0].stage }))
+}
+{
+  const msg = await rpcError(() => saveQuote(ADMIN, ORG, Q1, { recipient_name: 'تغيير', items: [quoteItem()] }))
+  ok('العرض الصادر محتواه مثبَّت (QUOTE_LOCKED)', /QUOTE_LOCKED/.test(msg), `(${msg.slice(0, 60)})`)
+  const q = await quoteRow(Q1)
+  ok('محاولة تعديل العرض الصادر لم تغيّر شيئاً', q.recipient_name === 'مصنع الأمل' && +q.total === 500000)
+}
+{
+  const msg = await rpcError(() => asRole('authenticated', ADMIN, () => db.query(`SELECT ${S}.set_quote_status($1,'draft')`, [Q1])))
+  ok('لا رجوع من «مُرسل» إلى مسودة', /INVALID_TRANSITION/.test(msg), `(${msg.slice(0, 60)})`)
+}
+await asRole('authenticated', ADMIN, async () => {
+  await db.query(`SELECT ${S}.set_quote_status($1,'accepted')`, [Q1])
+})
+{
+  const q = await quoteRow(Q1)
+  ok('القبول يسجّل responded_at', q.status === 'accepted' && q.responded_at !== null)
+  const msg = await rpcError(() => asRole('authenticated', ADMIN, () => db.query(`SELECT ${S}.set_quote_status($1,'rejected')`, [Q1])))
+  ok('لا تغيير بعد القبول', /INVALID_TRANSITION/.test(msg), `(${msg.slice(0, 60)})`)
+}
+
+// — الإصدار لا يؤخّر عميلاً محتملاً تقدّم أصلاً —
+{
+  let QL2, Q3
+  await asRole('authenticated', ADMIN, async () => {
+    QL2 = (await db.query(`INSERT INTO ${S}.leads(organization_id,name,phone,stage) VALUES ($1,'في التفاوض','0911','negotiation') RETURNING id`, [ORG])).rows[0].id
+  })
+  Q3 = (await saveQuote(ADMIN, ORG, null, { recipient_name: 'س', lead_id: QL2, items: [quoteItem()] })).rows[0].id
+  await asRole('authenticated', ADMIN, () => db.query(`SELECT ${S}.set_quote_status($1,'sent')`, [Q3]))
+  const l = await db.query(`SELECT stage FROM ${S}.leads WHERE id=$1`, [QL2])
+  ok('إصدار عرض لعميل في «تفاوض» لا يرجعه إلى «عرض سعر»', l.rows[0].stage === 'negotiation')
+}
+
+// — الحذف: المسودات فقط، ولا يُعاد استخدام الرقم —
+{
+  const del1 = await asRole('authenticated', ADMIN, () => db.query(`DELETE FROM ${S}.quotes WHERE id=$1`, [Q2]))
+  const items = await db.query(`SELECT count(*)::int c FROM ${S}.quote_items WHERE quote_id=$1`, [Q2])
+  ok('حذف المسودة يحذف بنودها', del1.affectedRows === 1 && items.rows[0].c === 0)
+  const del2 = await asRole('authenticated', ADMIN, () => db.query(`DELETE FROM ${S}.quotes WHERE id=$1`, [Q1]))
+  ok('العرض الصادر لا يُحذف (يبقى للسجل)', del2.affectedRows === 0)
+  const Q4 = (await saveQuote(ADMIN, ORG, null, { recipient_name: 'س', items: [quoteItem()] })).rows[0].id
+  const q4 = await quoteRow(Q4)
+  const seq = Number(q4.quote_number.split('-')[2])
+  // أُنشئت 3 عروض قبله (0001 و0002 المحذوف و0003) ⇒ التالي 0004، لا 0002 المحذوف
+  ok('رقم العرض المحذوف لا يُعاد استخدامه', seq === 4, q4.quote_number)
+}
+
+// — إعدادات العروض —
+await allowed('المدير يحفظ إعدادات العروض (بادئة الترقيم)', () => asRole('authenticated', ADMIN, () =>
+  db.query(`INSERT INTO ${S}.quote_settings(organization_id,number_prefix,validity_days,tax_rate,default_terms)
+            VALUES ($1,'SP',30,0,'الدفع عند التسليم')`, [ORG])))
+{
+  const Q5 = (await saveQuote(ADMIN, ORG, null, { recipient_name: 'س', items: [quoteItem()] })).rows[0].id
+  const q5 = await quoteRow(Q5)
+  ok('البادئة المخصّصة تُطبَّق على الأرقام الجديدة', q5.quote_number.startsWith('SP-'), q5.quote_number)
+}
+for (const [label, q] of [
+  ['بادئة ترقيم غير صالحة مرفوضة', `UPDATE ${S}.quote_settings SET number_prefix='ب ب' WHERE organization_id='${ORG}'`],
+  ['مدة صلاحية خارج النطاق مرفوضة', `UPDATE ${S}.quote_settings SET validity_days=0 WHERE organization_id='${ORG}'`],
+  ['ضريبة فوق 100 مرفوضة', `UPDATE ${S}.quote_settings SET tax_rate=101 WHERE organization_id='${ORG}'`],
+]) {
+  const msg = await rpcError(() => asRole('authenticated', ADMIN, () => db.query(q)))
+  ok(label, /check constraint/i.test(msg), `(${msg.slice(0, 60)})`)
+}
+await denied('الزائر لا يقرأ إعدادات العروض', () => asRole('anon', null, () => db.query(`SELECT * FROM ${S}.quote_settings`)))
+await asRole('authenticated', CUSTOMER, async () => {
+  const r = await db.query(`SELECT count(*)::int c FROM ${S}.quote_settings`)
+  ok('العميل المسجّل لا يرى إعدادات العروض', r.rows[0].c === 0)
+})
+await asRole('authenticated', OTHER_ADMIN, async () => {
+  const upd = await db.query(`UPDATE ${S}.quote_settings SET number_prefix='HACK' WHERE organization_id=$1`, [ORG])
+  ok('مدير مؤسسة أخرى لا يعدّل إعداداتنا', upd.affectedRows === 0)
+})
+
+// — حذف العميل يفصل العرض ويُبقي لقطة المستلم —
+await asRole('authenticated', ADMIN, async () => {
+  await db.query(`DELETE FROM ${S}.customers WHERE id=$1`, [QC])
+})
+{
+  const q = await quoteRow(Q1)
+  ok('حذف العميل يفصل العرض بلا مسّ المؤسسة ويبقى اسم المستلم',
+    q.customer_id === null && q.organization_id === ORG && q.recipient_name === 'مصنع الأمل')
+}
+
+// — تراجع الترحيل 8 —
+await allowed('سكربت تراجع الترحيل 8 يعمل', () => db.exec(file('supabase/rollback/20260711_quotes_down.sql')))
+const afterDown8 = await db.query(`
+  SELECT (SELECT count(*)::int FROM information_schema.tables WHERE table_schema='solar_energy_syria'
+            AND table_name IN ('quotes','quote_items','quote_counters','quote_settings')) AS tables,
+         (SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+            WHERE n.nspname='solar_energy_syria' AND p.proname IN
+              ('save_quote','set_quote_status','quotes_assign_number','quotes_freeze_number')) AS funcs,
+         (SELECT count(*)::int FROM solar_energy_syria.leads) AS leads_left`)
+ok('التراجع يحذف جداول ودوال العروض ويُبقي العملاء المحتملين',
+  afterDown8.rows[0].tables === 0 && afterDown8.rows[0].funcs === 0 && afterDown8.rows[0].leads_left >= 1, JSON.stringify(afterDown8.rows[0]))
+ok('بصمة public/auth بعد تراجع الترحيل 8 كما كانت', (await fingerprint()) === beforeQuotes)
+await db.query(`DELETE FROM solar_energy_syria.products`)
+
 // — تراجع الترحيل 7 —
 await allowed('سكربت تراجع الترحيل 7 يعمل', () => db.exec(file('supabase/rollback/20260711_crm_down.sql')))
 const afterDown7 = await db.query(`

@@ -220,6 +220,73 @@ export interface FollowUp {
   updated_at: string
 }
 
+// --- عروض الأسعار (المرحلة 5) ---
+export type QuoteStatus = 'draft' | 'sent' | 'accepted' | 'rejected'
+export type QuoteCurrency = 'SYP' | 'USD'
+export type DiscountType = 'none' | 'percent' | 'amount'
+
+export interface Quote {
+  id: string
+  organization_id: string
+  quote_number: string
+  title: string
+  status: QuoteStatus
+  customer_id: string | null
+  lead_id: string | null
+  recipient_name: string
+  recipient_phone: string
+  recipient_email: string
+  recipient_address: string
+  currency: QuoteCurrency
+  /** ليرة سورية لكل 1 دولار، مثبَّت وقت التحرير */
+  exchange_rate: number | null
+  issue_date: string
+  valid_until: string | null
+  issued_at: string | null
+  responded_at: string | null
+  discount_type: DiscountType
+  discount_value: number
+  tax_rate: number
+  subtotal: number
+  discount_amount: number
+  tax_amount: number
+  total: number
+  cost_total: number | null
+  uncosted_items: number
+  notes: string
+  terms: string
+  source_quote_id: string | null
+  created_by: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface QuoteItem {
+  id: string
+  organization_id: string
+  quote_id: string
+  position: number
+  product_id: string | null
+  name: string
+  description: string
+  unit: string
+  quantity: number
+  unit_price: number
+  unit_cost: number | null
+  cost_currency: QuoteCurrency
+  line_total: number
+}
+
+export interface QuoteSettings {
+  organization_id: string
+  number_prefix: string
+  validity_days: number
+  tax_rate: number
+  default_terms: string
+  default_notes: string
+  updated_at?: string
+}
+
 // --- الطلبات ---
 export type OrderStatus = 'pending' | 'confirmed' | 'shipped' | 'delivered' | 'cancelled'
 
