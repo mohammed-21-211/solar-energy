@@ -50,7 +50,7 @@ export default function AdminTicketDetail() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const { ticket, events, customer, project, warranty, isLoading, error, missingTable, refetch } = useTicket(id)
-  const { tickets: allTickets } = useTickets()
+  const { tickets: allTickets, refetch: refetchTickets } = useTickets()
   const { members } = useTeamMembers()
   const { setStatus, assignTicket, addNote, deleteTicket, isSubmitting } = useMaintenanceActions()
   const [pending, setPending] = useState<TicketStatus | null>(null)
@@ -86,6 +86,7 @@ export default function AdminTicketDetail() {
     toast.success('تم تحديث حالة التذكرة')
     closeDialog()
     refetch()
+    refetchTickets()
   }
 
   const assign = async (value: string) => {
@@ -93,6 +94,7 @@ export default function AdminTicketDetail() {
     if (err) { toast.error(err); return }
     toast.success(value ? 'أُسنِدت التذكرة' : 'أُلغي الإسناد')
     refetch()
+    refetchTickets()
   }
 
   const submitNote = async () => {

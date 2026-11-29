@@ -254,6 +254,8 @@ describe('صفحة التذكرة', () => {
     expect(within(select).queryByText(/فني مؤرشف/)).toBeNull()
     fireEvent.change(select, { target: { value: 'm1' } })
     await waitFor(() => expect(actions.assignTicket).toHaveBeenCalledWith('t1', 'm1'))
+    // عدّاد حِمل الفنيين يُعاد جلبه بعد الإسناد (لا يبقى قديماً)
+    await waitFor(() => expect(refetch.mock.calls.length).toBeGreaterThanOrEqual(2))
   })
 
   it('تسجيل الحل يشترط وصف الحل', async () => {
