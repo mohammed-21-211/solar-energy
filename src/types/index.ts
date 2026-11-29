@@ -290,28 +290,123 @@ export interface QuoteSettings {
 // --- الطلبات ---
 export type OrderStatus = 'pending' | 'confirmed' | 'shipped' | 'delivered' | 'cancelled'
 
+export type PaymentStatus = 'unpaid' | 'partial' | 'paid'
+/** online: من المتجر · manual: أمر بيع يسجّله المدير · quote: محوَّل من عرض مقبول */
+export type OrderChannel = 'online' | 'manual' | 'quote'
+
 export interface OrderItem {
   id: string
   organization_id?: string
   order_id: string
-  product_id: string
-  product: Product
+  product_id: string | null
+  product?: Product | null
   quantity: number
   unit_price: number
+  // --- المرحلة 6 (اختيارية حتى تطبيق الترحيل 9) ---
+  position?: number
+  /** لقطة الاسم وقت البيع (فارغة في الطلبات القديمة ⇒ يُستخدم اسم المنتج) */
+  name?: string
+  description?: string
+  unit?: string
+  line_total?: number
 }
 
 export interface Order {
   id: string
   organization_id?: string
-  user_id: string
+  /** null لأمر بيع يدوي لعميل بلا حساب في المتجر */
+  user_id: string | null
   status: OrderStatus
+  /** الإجمالي النهائي بعملة الطلب (بعد الخصم والضريبة) */
   total_amount: number
   shipping_address: string
   phone: string
-  notes?: string
+  notes?: string | null
   items: OrderItem[]
   created_at: string
   updated_at: string
+
+  // --- المرحلة 6 (اختيارية حتى تطبيق الترحيل 9) ---
+  order_number?: string
+  channel?: OrderChannel
+  customer_id?: string | null
+  customer_name?: string
+  lead_id?: string | null
+  source_quote_id?: string | null
+  currency?: QuoteCurrency
+  /** ليرة سورية لكل 1 دولار، مثبَّت وقت البيع */
+  exchange_rate?: number | null
+  subtotal?: number
+  discount_type?: DiscountType
+  discount_value?: number
+  discount_amount?: number
+  tax_rate?: number
+  tax_amount?: number
+  /** الإجمالي بالليرة للتحليلات (بسعر الصرف المثبَّت) */
+  total_syp?: number
+  /** المدفوع الفعّال بعملة الطلب (تحدّثه دوال الدفع فقط) */
+  paid_amount?: number
+  payment_status?: PaymentStatus
+  stock_deducted?: boolean
+  confirmed_at?: string | null
+  shipped_at?: string | null
+  delivered_at?: string | null
+  cancelled_at?: string | null
+  cancel_reason?: string
+  created_by?: string | null
+}
+
+// --- المدفوعات والمصاريف (المرحلة 6) ---
+export type PaymentMethod = 'cash' | 'bank_transfer' | 'transfer_office' | 'cheque' | 'other'
+
+export interface Payment {
+  id: string
+  organization_id: string
+  order_id: string
+  /** كما استُلم، بعملة currency */
+  amount: number
+  currency: QuoteCurrency
+  exchange_rate: number | null
+  /** المحسوب بعملة الطلب (يحسبه الخادم) */
+  applied_amount: number
+  method: PaymentMethod
+  paid_on: string
+  reference: string
+  note: string
+  voided_at: string | null
+  voided_by: string | null
+  void_reason: string
+  created_by: string | null
+  created_at: string
+}
+
+export type ExpenseCategory =
+  | 'rent' | 'salaries' | 'transport' | 'fuel' | 'marketing' | 'utilities' | 'maintenance' | 'supplies' | 'taxes' | 'other'
+
+export interface Expense {
+  id: string
+  organization_id: string
+  category: ExpenseCategory
+  description: string
+  amount: number
+  currency: QuoteCurrency
+  expense_date: string
+  payment_method: PaymentMethod
+  supplier_id: string | null
+  order_id: string | null
+  reference: string
+  created_by: string | null
+  created_at: string
+  updated_at: string
+}
+
+/** تكلفة وربح الطلب — داخلي، من View لمدير المؤسسة فقط */
+export interface OrderFinancial {
+  order_id: string
+  organization_id: string
+  cost_total: number | null
+  uncosted_items: number
+  profit: number | null
 }
 
 // --- سلة التسوق (Client-Side) ---

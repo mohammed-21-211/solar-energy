@@ -481,7 +481,7 @@ await asRole('authenticated', ADMIN, async () => {
   await db.query(`UPDATE ${S}.leads SET stage='contacted' WHERE id=$1`, [LEAD])
   await db.query(`UPDATE ${S}.leads SET stage='quoted' WHERE id=$1`, [LEAD])
   const a = await db.query(`SELECT activity_type, from_stage, to_stage, created_by FROM ${S}.lead_activities
-                             WHERE lead_id=$1 ORDER BY created_at, id`, [LEAD])
+                             WHERE lead_id=$1 ORDER BY created_at, (from_stage <> 'new'), id`, [LEAD])
   ok('كل تغيير مرحلة يُسجَّل تلقائياً بمن نفّذه',
     a.rows.length === 2 && a.rows[0].from_stage === 'new' && a.rows[0].to_stage === 'contacted' &&
     a.rows[1].to_stage === 'quoted' && a.rows.every(x => x.activity_type === 'stage_change' && x.created_by === ADMIN),
@@ -891,6 +891,498 @@ await asRole('authenticated', ADMIN, async () => {
   const q = await quoteRow(Q1)
   ok('حذف العميل يفصل العرض بلا مسّ المؤسسة ويبقى اسم المستلم',
     q.customer_id === null && q.organization_id === ORG && q.recipient_name === 'مصنع الأمل')
+}
+
+// ---------- 6.10) المرحلة 6: المبيعات والمدفوعات والمصاريف (الترحيل 9) ----------
+// الكتالوج (الترحيلان 5 و6) فُحص وتُراجع قبل CRM؛ أوامر البيع تعتمد عليه (products.status، adjust_stock، product_costs)
+await allowed('إعادة تطبيق ترحيلَي الكتالوج 5 و6 (شرط أوامر البيع)', async () => {
+  await db.exec(file('supabase/migrations/20260711000005_catalog_inventory.sql'))
+  await db.exec(file('supabase/migrations/20260711000006_inventory_movements_revoke_writes.sql'))
+})
+// طلب بالشكل القديم (قبل الترحيل 9) يجب أن يبقى سليماً بعد الترقية
+let LEGACY_ORDER, LEGACY_PRODUCT
+await allowed('تجهيز طلب قديم الشكل قبل الترحيل 9', async () => {
+  LEGACY_PRODUCT = (await db.query(`INSERT INTO solar_energy_syria.products(organization_id,name,price,category,stock_quantity) VALUES ($1,'منتج قديم',500000,'panel',0) RETURNING id`, [ORG])).rows[0].id
+  LEGACY_ORDER = (await db.query(`INSERT INTO solar_energy_syria.orders(organization_id,user_id,total_amount,shipping_address,phone) VALUES ($1,$2,1500000,'دمشق','0944') RETURNING id`, [ORG, CUSTOMER])).rows[0].id
+  await db.query(`INSERT INTO solar_energy_syria.order_items(organization_id,order_id,product_id,quantity,unit_price) VALUES ($1,$2,$3,3,500000)`, [ORG, LEGACY_ORDER, LEGACY_PRODUCT])
+})
+const beforeSales = await fingerprint()
+await allowed('الترحيل 9 (المبيعات والمدفوعات والمصاريف) يُطبَّق بلا أخطاء',
+  () => db.exec(file('supabase/migrations/20260711000009_sales_payments_expenses.sql')))
+await allowed('إعادة تطبيق الترحيل 9 (idempotent)',
+  () => db.exec(file('supabase/migrations/20260711000009_sales_payments_expenses.sql')))
+ok('الترحيل 9 لا ينشئ شيئاً خارج schema المشروع', (await fingerprint()) === beforeSales)
+
+const rpc = (uid, sql, params) => asRole('authenticated', uid, () => db.query(sql, params))
+const placeOrder = (uid, items, addr = 'دمشق — المزة', phone = '0944123456', org = ORG) =>
+  rpc(uid, `SELECT ${S}.place_order($1,$2::jsonb,$3,$4,'') AS id`, [org, JSON.stringify(items), addr, phone])
+const orderRow = id => db.query(`SELECT * FROM ${S}.orders WHERE id=$1`, [id]).then(r => r.rows[0])
+const stockOf = id => db.query(`SELECT stock_quantity s FROM ${S}.products WHERE id=$1`, [id]).then(r => Number(r.rows[0].s))
+const setStatus = (uid, id, st, reason = '') => rpc(uid, `SELECT ${S}.set_order_status($1,$2,$3)`, [id, st, reason])
+const createSale = (uid, org, data) => rpc(uid, `SELECT ${S}.create_sale($1,$2::jsonb) AS id`, [org, JSON.stringify(data)])
+const pay = (uid, id, amount, cur = 'SYP', rate = null, method = 'cash') =>
+  rpc(uid, `SELECT ${S}.record_payment($1,$2,$3,$4,$5) AS id`, [id, amount, cur, rate, method])
+const voidPay = (uid, id, reason) => rpc(uid, `SELECT ${S}.void_payment($1,$2)`, [id, reason])
+const orderCount = () => db.query(`SELECT count(*)::int c FROM ${S}.orders`).then(r => r.rows[0].c)
+const expectErr = async (label, fn, re) => { const m = await rpcError(fn); ok(label, re.test(m), `(${m.slice(0, 90)})`) }
+
+// — الترقية: الطلب القديم يبقى سليماً ويعمل مع النظام الجديد —
+{
+  const o = await orderRow(LEGACY_ORDER)
+  const it = (await db.query(`SELECT quantity, line_total, name FROM ${S}.order_items WHERE order_id=$1`, [LEGACY_ORDER])).rows[0]
+  ok('الطلب القديم: يُنقل إجماليه إلى total_syp ويبقى بالليرة غير مدفوع',
+    Number(o.total_syp) === 1500000 && Number(o.subtotal) === 1500000 && o.currency === 'SYP' && o.payment_status === 'unpaid' && o.order_number === '' && o.channel === 'online', JSON.stringify(o))
+  ok('بند الطلب القديم: line_total يُحسب والكمية تبقى 3', Number(it.line_total) === 1500000 && Number(it.quantity) === 3 && it.name === '')
+  await asRole('authenticated', CUSTOMER, async () => {
+    const r = await db.query(`SELECT count(*)::int c FROM ${S}.orders WHERE id=$1`, [LEGACY_ORDER])
+    ok('صاحب الطلب القديم ما زال يراه', r.rows[0].c === 1)
+  })
+  await asRole('authenticated', ADMIN, () => db.query(`SELECT ${S}.adjust_stock($1,5,'purchase')`, [LEGACY_PRODUCT]))
+  await allowed('المدير يؤكد الطلب القديم (يخصم 3 من 5) ثم يلغيه فيعود المخزون', async () => {
+    await rpc(ADMIN, `SELECT ${S}.set_order_status($1,'confirmed','')`, [LEGACY_ORDER])
+    const mid = Number((await db.query(`SELECT stock_quantity s FROM ${S}.products WHERE id=$1`, [LEGACY_PRODUCT])).rows[0].s)
+    await rpc(ADMIN, `SELECT ${S}.set_order_status($1,'cancelled','اختبار')`, [LEGACY_ORDER])
+    const end = Number((await db.query(`SELECT stock_quantity s FROM ${S}.products WHERE id=$1`, [LEGACY_PRODUCT])).rows[0].s)
+    if (mid !== 2 || end !== 5) throw new Error(`mid=${mid} end=${end}`)
+  })
+  await db.query(`DELETE FROM ${S}.orders WHERE id=$1`, [LEGACY_ORDER])
+}
+
+// — تجهيز: منتجان بمخزون، منتج معطَّل، تكلفة شراء —
+let P1, P2, PI, S6_LEAD, S6_LEAD_LOST, S6_CUST
+await allowed('تجهيز منتجات ومخزون وعميل وعملاء محتملين للمبيعات', async () => {
+  await asRole('authenticated', ADMIN, async () => {
+    P1 = (await db.query(`INSERT INTO ${S}.products(organization_id,name,price,category) VALUES ($1,'لوح 550W',1000000,'panel') RETURNING id`, [ORG])).rows[0].id
+    P2 = (await db.query(`INSERT INTO ${S}.products(organization_id,name,price,category) VALUES ($1,'كابل 6mm',500000,'accessory') RETURNING id`, [ORG])).rows[0].id
+    PI = (await db.query(`INSERT INTO ${S}.products(organization_id,name,price,category,status) VALUES ($1,'منتج متوقف',100,'accessory','inactive') RETURNING id`, [ORG])).rows[0].id
+    await db.query(`SELECT ${S}.adjust_stock($1,10,'purchase')`, [P1])
+    await db.query(`SELECT ${S}.adjust_stock($1,3,'purchase')`, [P2])
+    await db.query(`SELECT ${S}.adjust_stock($1,5,'purchase')`, [PI])
+    await db.query(`INSERT INTO ${S}.product_costs(product_id,organization_id,purchase_price,cost_currency) VALUES ($1,$2,600000,'SYP')`, [P1, ORG])
+    S6_CUST = (await db.query(`INSERT INTO ${S}.customers(organization_id,name,phone) VALUES ($1,'شركة النور','0933000111') RETURNING id`, [ORG])).rows[0].id
+    S6_LEAD = (await db.query(`INSERT INTO ${S}.leads(organization_id,name,phone) VALUES ($1,'محتمل البيع','0911999888') RETURNING id`, [ORG])).rows[0].id
+    await db.query(`UPDATE ${S}.leads SET stage='negotiation' WHERE id=$1`, [S6_LEAD])
+    S6_LEAD_LOST = (await db.query(`INSERT INTO ${S}.leads(organization_id,name,phone,stage,lost_reason) VALUES ($1,'مفقود','0911000000','lost','السعر') RETURNING id`, [ORG])).rows[0].id
+  })
+})
+
+// — إغلاق S1: لا كتابة مباشرة على الطلبات من أي عميل API —
+await denied('العميل لا يُدخل طلباً مباشرة (S1)', () => rpc(CUSTOMER,
+  `INSERT INTO ${S}.orders(organization_id,user_id,total_amount,shipping_address,phone) VALUES ($1,$2,1,'x','1')`, [ORG, CUSTOMER]))
+await denied('المدير لا يُدخل طلباً مباشرة', () => rpc(ADMIN,
+  `INSERT INTO ${S}.orders(organization_id,user_id,total_amount,shipping_address,phone) VALUES ($1,$2,1,'x','1')`, [ORG, CUSTOMER]))
+await denied('الزائر لا يُدخل طلباً مباشرة', () => asRole('anon', null, () => db.query(
+  `INSERT INTO ${S}.orders(organization_id,user_id,total_amount,shipping_address,phone) VALUES ($1,$2,1,'x','1')`, [ORG, CUSTOMER])))
+await denied('لا إدراج مباشر في بنود الطلب', () => rpc(CUSTOMER,
+  `INSERT INTO ${S}.order_items(organization_id,order_id,product_id,quantity,unit_price) VALUES ($1,gen_random_uuid(),$2,1,1)`, [ORG, P1]))
+await denied('الزائر لا يستدعي place_order', () => asRole('anon', null, () => db.query(
+  `SELECT ${S}.place_order($1,'[{"product_id":"${P1}","quantity":1}]'::jsonb,'عنوان طويل','0944')`, [ORG])))
+
+// — place_order: السعر من الخادم —
+let OA
+{
+  const stock0 = await stockOf(P1)
+  const r = await placeOrder(CUSTOMER, [{ product_id: P1, quantity: 2, unit_price: 1 }, { product_id: P2, quantity: 1, unit_price: 1, price: 1 }])
+  OA = r.rows[0].id
+  const o = await orderRow(OA)
+  const items = (await db.query(`SELECT product_id, quantity, unit_price, line_total, name FROM ${S}.order_items WHERE order_id=$1`, [OA])).rows
+  const p1Line = items.find(i => i.product_id === P1)
+  ok('السعر المُرسل من المتصفح يُتجاهل: المجموع 2,500,000 من جدول المنتجات', Number(o.total_amount) === 2500000 && Number(p1Line.unit_price) === 1000000 && Number(p1Line.line_total) === 2000000, `${o.total_amount} / ${p1Line.unit_price}`)
+  ok('الطلب معلّق بقناة online وللعميل نفسه واسمه من ملفه', o.status === 'pending' && o.channel === 'online' && o.user_id === CUSTOMER && o.customer_name === 'عميل')
+  ok('اسم المنتج يُثبَّت في البند', p1Line.name === 'لوح 550W')
+  ok('الإجمالي بالليرة والمدفوع وحالة الدفع', Number(o.total_syp) === 2500000 && Number(o.paid_amount) === 0 && o.payment_status === 'unpaid' && o.currency === 'SYP')
+  ok('الترقيم التسلسلي S-السنة-0001', o.order_number === `S-${new Date().getFullYear()}-0001`, o.order_number)
+  ok('لا يُخصم مخزون عند الطلب (الخصم عند التأكيد)', (await stockOf(P1)) === stock0 && o.stock_deducted === false)
+  const c = await db.query(`SELECT c.unit_cost FROM ${S}.order_item_costs c JOIN ${S}.order_items i ON i.id=c.order_item_id WHERE i.order_id=$1 AND i.product_id=$2`, [OA, P1])
+  ok('لقطة التكلفة من سعر الشراء محفوظة للمدير', c.rows.length === 1 && Number(c.rows[0].unit_cost) === 600000)
+}
+{
+  const r = await placeOrder(CUSTOMER, [{ product_id: P1, quantity: 1 }, { product_id: P1, quantity: 2 }])
+  const items = (await db.query(`SELECT quantity FROM ${S}.order_items WHERE order_id=$1`, [r.rows[0].id])).rows
+  ok('البنود المكررة لمنتج واحد تُدمج في بند واحد', items.length === 1 && Number(items[0].quantity) === 3)
+  await db.query(`DELETE FROM ${S}.orders WHERE id=$1`, [r.rows[0].id])
+}
+{
+  const before = await orderCount()
+  for (const [label, items, re, addr, phone] of [
+    ['طلب بلا بنود مرفوض', [], /ORDER_NEEDS_ITEMS/],
+    ['منتج معطَّل مرفوض', [{ product_id: PI, quantity: 1 }], /PRODUCT_UNAVAILABLE/],
+    ['منتج من مؤسسة أخرى مرفوض', [{ product_id: OTHER_QP, quantity: 1 }], /PRODUCT_NOT_FOUND/],
+    ['كمية أكبر من المخزون مرفوضة', [{ product_id: P1, quantity: 999 }], /INSUFFICIENT_STOCK/],
+    ['كمية صفر مرفوضة', [{ product_id: P1, quantity: 0 }], /INVALID_QUANTITY/],
+    ['كمية كسرية مرفوضة', [{ product_id: P1, quantity: 1.5 }], /INVALID_QUANTITY/],
+    ['كمية سالبة مرفوضة', [{ product_id: P1, quantity: -1 }], /INVALID_QUANTITY/],
+    ['عنوان فارغ مرفوض', [{ product_id: P1, quantity: 1 }], /ADDRESS_REQUIRED/, '  '],
+    ['هاتف فارغ مرفوض', [{ product_id: P1, quantity: 1 }], /PHONE_REQUIRED/, 'دمشق — المزة', ' '],
+  ]) {
+    await expectErr(label, () => placeOrder(CUSTOMER, items, addr, phone), re)
+  }
+  ok('الرفض لا يُبقي طلباً ناقصاً ولا يستهلك رقماً', (await orderCount()) === before)
+}
+
+// — خصوصية: العميل يرى طلباته فقط، ولا يرى تكلفة ولا دفعات ولا ربحاً —
+await asRole('authenticated', CUSTOMER, async () => {
+  const mine = await db.query(`SELECT count(*)::int c FROM ${S}.orders`)
+  const items = await db.query(`SELECT count(*)::int c FROM ${S}.order_items`)
+  const costs = await db.query(`SELECT count(*)::int c FROM ${S}.order_item_costs`)
+  const fin = await db.query(`SELECT count(*)::int c FROM ${S}.order_financials`)
+  const pays = await db.query(`SELECT count(*)::int c FROM ${S}.payments`)
+  ok('العميل يرى طلبه وبنوده فقط', mine.rows[0].c >= 1 && items.rows[0].c >= 1)
+  ok('العميل لا يرى التكلفة ولا الربح ولا الدفعات', costs.rows[0].c === 0 && fin.rows[0].c === 0 && pays.rows[0].c === 0,
+    JSON.stringify([costs.rows[0].c, fin.rows[0].c, pays.rows[0].c]))
+})
+await asRole('authenticated', OTHER_ADMIN, async () => {
+  const o = await db.query(`SELECT count(*)::int c FROM ${S}.orders`)
+  const f = await db.query(`SELECT count(*)::int c FROM ${S}.order_financials`)
+  ok('مدير مؤسسة أخرى لا يرى طلباتنا ولا ربحنا', o.rows[0].c === 0 && f.rows[0].c === 0)
+})
+
+// — تغيير الحالة: التأكيد يخصم المخزون، والإلغاء يعيده، والذرّية —
+await expectErr('العميل لا يؤكد طلبه', () => setStatus(CUSTOMER, OA, 'confirmed'), /NOT_AUTHORIZED/)
+await expectErr('مدير مؤسسة أخرى لا يغيّر حالة طلبنا', () => setStatus(OTHER_ADMIN, OA, 'confirmed'), /NOT_AUTHORIZED/)
+{
+  const p1 = await stockOf(P1), p2 = await stockOf(P2)
+  await allowed('المدير يؤكد الطلب', () => setStatus(ADMIN, OA, 'confirmed'))
+  const o = await orderRow(OA)
+  ok('التأكيد يخصم المخزون (لوح −2، كابل −1) ويضبط confirmed_at',
+    (await stockOf(P1)) === p1 - 2 && (await stockOf(P2)) === p2 - 1 && o.stock_deducted === true && o.confirmed_at !== null)
+  const mv = await db.query(`SELECT movement_type, quantity_change, reference_type FROM ${S}.inventory_movements WHERE reference_id=$1 ORDER BY quantity_change`, [OA])
+  ok('حركات المخزون من نوع sale ومرتبطة بالطلب', mv.rows.length === 2 && mv.rows.every(m => m.movement_type === 'sale' && m.reference_type === 'order'), JSON.stringify(mv.rows))
+  await expectErr('التأكيد مرتين انتقال غير مسموح (لا خصم مزدوج)', () => setStatus(ADMIN, OA, 'confirmed'), /INVALID_TRANSITION/)
+  ok('لا خصم مزدوج بعد المحاولة الثانية', (await stockOf(P1)) === p1 - 2)
+}
+{
+  // ذرّية التأكيد: بند يفشل ⇒ لا يتغير أي مخزون ويبقى الطلب معلّقاً
+  const rb = await placeOrder(CUSTOMER, [{ product_id: P1, quantity: 1 }, { product_id: P2, quantity: 2 }])
+  const OB = rb.rows[0].id
+  await asRole('authenticated', ADMIN, () => db.query(`SELECT ${S}.adjust_stock($1,-1,'loss')`, [P2]))
+  const p1 = await stockOf(P1), p2 = await stockOf(P2), mvBefore = (await db.query(`SELECT count(*)::int c FROM ${S}.inventory_movements`)).rows[0].c
+  await expectErr('تأكيد طلب مخزونه لم يعد كافياً مرفوض', () => setStatus(ADMIN, OB, 'confirmed'), /INSUFFICIENT_STOCK/)
+  const mvAfter = (await db.query(`SELECT count(*)::int c FROM ${S}.inventory_movements`)).rows[0].c
+  const o = await orderRow(OB)
+  ok('فشل التأكيد ذرّي: المخزون والسجل والحالة كما كانت', (await stockOf(P1)) === p1 && (await stockOf(P2)) === p2 && mvAfter === mvBefore && o.status === 'pending' && o.stock_deducted === false)
+  await asRole('authenticated', ADMIN, () => db.query(`SELECT ${S}.adjust_stock($1,1,'adjustment')`, [P2]))
+  await allowed('إلغاء طلب معلّق لا يمسّ المخزون', () => setStatus(ADMIN, OB, 'cancelled', 'العميل غيّر رأيه'))
+  const c = await orderRow(OB)
+  ok('الإلغاء يسجّل السبب والوقت ولا مخزون يعود', c.status === 'cancelled' && c.cancel_reason === 'العميل غيّر رأيه' && c.cancelled_at !== null && (await stockOf(P1)) === p1)
+  await expectErr('طلب ملغى لا يعود', () => setStatus(ADMIN, OB, 'confirmed'), /INVALID_TRANSITION/)
+}
+{
+  const OC = (await placeOrder(CUSTOMER, [{ product_id: P1, quantity: 1 }])).rows[0].id
+  const p1 = await stockOf(P1)
+  await setStatus(ADMIN, OC, 'confirmed')
+  ok('تأكيد طلب آخر يخصم من المخزون', (await stockOf(P1)) === p1 - 1)
+  await setStatus(ADMIN, OC, 'cancelled', 'تراجع')
+  const mv = await db.query(`SELECT movement_type, quantity_change FROM ${S}.inventory_movements WHERE reference_id=$1 ORDER BY created_at`, [OC])
+  ok('إلغاء طلب مؤكَّد يعيد المخزون بحركة return', (await stockOf(P1)) === p1 && mv.rows.map(m => m.movement_type).join() === 'sale,return', JSON.stringify(mv.rows))
+  await expectErr('دفع على طلب ملغى مرفوض', () => pay(ADMIN, OC, 1000), /ORDER_CANCELLED/)
+}
+{
+  await setStatus(ADMIN, OA, 'shipped')
+  await setStatus(ADMIN, OA, 'delivered')
+  const o = await orderRow(OA)
+  ok('المسار الكامل: مؤكد ← شُحن ← سُلّم بأوقاته', o.status === 'delivered' && o.shipped_at !== null && o.delivered_at !== null)
+  await expectErr('طلب سُلّم لا يُلغى', () => setStatus(ADMIN, OA, 'cancelled'), /INVALID_TRANSITION/)
+  await expectErr('قفز من مؤكد إلى سُلّم غير مسموح', async () => {
+    const x = (await placeOrder(CUSTOMER, [{ product_id: P2, quantity: 1 }])).rows[0].id
+    await setStatus(ADMIN, x, 'confirmed')
+    await setStatus(ADMIN, x, 'delivered')
+  }, /INVALID_TRANSITION/)
+}
+
+// — أمر بيع يدوي (create_sale): الحساب في الخادم —
+let SALE1, SALE2
+{
+  const p1 = await stockOf(P1)
+  const r = await createSale(ADMIN, ORG, {
+    customer_id: S6_CUST, lead_id: S6_LEAD, recipient_name: 'شركة النور', recipient_phone: '0933000111', recipient_address: 'حلب',
+    currency: 'SYP', discount_type: 'percent', discount_value: 10, tax_rate: 5,
+    items: [
+      { product_id: P1, name: 'لوح 550W', quantity: 2, unit_price: 1000000, unit_cost: 600000, cost_currency: 'SYP' },
+      { name: 'تركيب', quantity: 1, unit_price: 333333 },
+    ],
+  })
+  SALE1 = r.rows[0].id
+  const o = await orderRow(SALE1)
+  ok('المجاميع: 2,333,333 − خصم 10% (233,333) + ضريبة 5% (105,000) = 2,205,000',
+    Number(o.subtotal) === 2333333 && Number(o.discount_amount) === 233333 && Number(o.tax_amount) === 105000 && Number(o.total_amount) === 2205000,
+    JSON.stringify([o.subtotal, o.discount_amount, o.tax_amount, o.total_amount]))
+  ok('مؤكَّد بقناة manual، بلا حساب مستخدم، مرتبط بالعميل والعميل المحتمل', o.status === 'confirmed' && o.channel === 'manual' && o.user_id === null && o.customer_id === S6_CUST && o.lead_id === S6_LEAD)
+  ok('يخصم مخزون البند المرتبط بمنتج فقط (−2)', (await stockOf(P1)) === p1 - 2 && o.stock_deducted === true)
+  const f = (await db.query(`SELECT * FROM ${S}.order_financials WHERE order_id=$1`, [SALE1])).rows[0]
+  ok('التكلفة 1,200,000، بند واحد بلا تكلفة، الربح 900,000 قبل الضريبة',
+    Number(f.cost_total) === 1200000 && f.uncosted_items === 1 && Number(f.profit) === 900000, JSON.stringify(f))
+  const l = await db.query(`SELECT stage, closed_at FROM ${S}.leads WHERE id=$1`, [S6_LEAD])
+  const a = await db.query(`SELECT to_stage FROM ${S}.lead_activities WHERE lead_id=$1 AND activity_type='stage_change' ORDER BY created_at DESC LIMIT 1`, [S6_LEAD])
+  ok('العميل المحتمل المرتبط يصبح «تم البيع» مع سجل نشاط', l.rows[0].stage === 'won' && l.rows[0].closed_at !== null && a.rows[0].to_stage === 'won')
+}
+{
+  const r = await createSale(ADMIN, ORG, {
+    lead_id: S6_LEAD_LOST, recipient_name: 'مفقود', currency: 'USD', exchange_rate: 14000,
+    items: [{ name: 'استشارة', quantity: 3, unit_price: 150.5, unit_cost: 700000, cost_currency: 'SYP' }],
+  })
+  SALE2 = r.rows[0].id
+  const o = await orderRow(SALE2)
+  ok('عملة الدولار: 451.50$ والإجمالي بالليرة 6,321,000 بسعر الصرف المثبَّت',
+    o.currency === 'USD' && Number(o.total_amount) === 451.5 && Number(o.exchange_rate) === 14000 && Number(o.total_syp) === 6321000, JSON.stringify(o))
+  const f = (await db.query(`SELECT * FROM ${S}.order_financials WHERE order_id=$1`, [SALE2])).rows[0]
+  ok('تكلفة بالليرة تُحوَّل للدولار: 150.00$ والربح 301.50$', Number(f.cost_total) === 150 && Number(f.profit) === 301.5, JSON.stringify(f))
+  const l = await db.query(`SELECT stage FROM ${S}.leads WHERE id=$1`, [S6_LEAD_LOST])
+  ok('العميل المحتمل «مفقود» لا يتغير تلقائياً', l.rows[0].stage === 'lost')
+}
+{
+  const before = await orderCount(), p1 = await stockOf(P1), p2 = await stockOf(P2)
+  const item = (o = {}) => ({ name: 'بند', quantity: 1, unit_price: 1000, ...o })
+  for (const [label, uid, org, data, re] of [
+    ['بيع بالدولار بلا سعر صرف مرفوض', ADMIN, ORG, { recipient_name: 'س', currency: 'USD', items: [item()] }, /RATE_REQUIRED/],
+    ['بيع بلا بنود مرفوض', ADMIN, ORG, { recipient_name: 'س', items: [] }, /SALE_NEEDS_ITEMS/],
+    ['مشتري بلا اسم مرفوض', ADMIN, ORG, { recipient_name: ' ', items: [item()] }, /RECIPIENT_REQUIRED/],
+    ['كمية صفر مرفوضة', ADMIN, ORG, { recipient_name: 'س', items: [item({ quantity: 0 })] }, /INVALID_QUANTITY/],
+    ['سعر سالب مرفوض', ADMIN, ORG, { recipient_name: 'س', items: [item({ unit_price: -1 })] }, /INVALID_PRICE/],
+    ['بند بلا اسم مرفوض', ADMIN, ORG, { recipient_name: 'س', items: [item({ name: '' })] }, /ITEM_NAME_REQUIRED/],
+    ['خصم يتجاوز المجموع مرفوض', ADMIN, ORG, { recipient_name: 'س', discount_type: 'amount', discount_value: 99999, items: [item()] }, /DISCOUNT_EXCEEDS_SUBTOTAL/],
+    ['كمية كسرية لبند مخزني مرفوضة', ADMIN, ORG, { recipient_name: 'س', items: [item({ product_id: P1, quantity: 1.5 })] }, /FRACTIONAL_STOCK_QUANTITY/],
+    ['منتج من مؤسسة أخرى مرفوض', ADMIN, ORG, { recipient_name: 'س', items: [item({ product_id: OTHER_QP })] }, /PRODUCT_NOT_FOUND/],
+    ['عميل من مؤسسة أخرى مرفوض', ADMIN, ORG, { recipient_name: 'س', customer_id: '00000000-0000-0000-0000-000000000009', items: [item()] }, /CUSTOMER_NOT_FOUND/],
+    ['العميل المسجّل لا ينشئ أمر بيع', CUSTOMER, ORG, { recipient_name: 'س', items: [item()] }, /NOT_AUTHORIZED/],
+    ['مدير مؤسسة أخرى لا ينشئ أمر بيع باسمنا', OTHER_ADMIN, ORG, { recipient_name: 'س', items: [item()] }, /NOT_AUTHORIZED/],
+    ['مخزون غير كافٍ يرفض البيع كله', ADMIN, ORG, { recipient_name: 'س', items: [item({ product_id: P1, quantity: 1 }), item({ product_id: P2, quantity: 99 })] }, /INSUFFICIENT_STOCK/],
+  ]) {
+    await expectErr(label, () => createSale(uid, org, data), re)
+  }
+  ok('الرفض ذرّي: لا طلب ولا خصم مخزون ولا رقم مستهلك', (await orderCount()) === before && (await stockOf(P1)) === p1 && (await stockOf(P2)) === p2)
+}
+
+// — تحويل عرض مقبول إلى أمر بيع —
+{
+  const qId = (await saveQuote(ADMIN, ORG, null, {
+    customer_id: S6_CUST, recipient_name: 'شركة النور', recipient_phone: '0933000111', currency: 'SYP',
+    discount_type: 'amount', discount_value: 50000, tax_rate: 0,
+    items: [
+      { product_id: P1, name: 'لوح 550W', quantity: 1, unit_price: 1000000, unit_cost: 600000, cost_currency: 'SYP' },
+      { name: 'تركيب', quantity: 1, unit_price: 250000 },
+    ],
+  })).rows[0].id
+  await expectErr('عرض مسودة لا يُحوَّل', () => rpc(ADMIN, `SELECT ${S}.create_sale_from_quote($1)`, [qId]), /QUOTE_NOT_ACCEPTED/)
+  await asRole('authenticated', ADMIN, () => db.query(`SELECT ${S}.set_quote_status($1,'sent')`, [qId]))
+  await expectErr('عرض مُرسل (لم يُقبل) لا يُحوَّل', () => rpc(ADMIN, `SELECT ${S}.create_sale_from_quote($1)`, [qId]), /QUOTE_NOT_ACCEPTED/)
+  await asRole('authenticated', ADMIN, () => db.query(`SELECT ${S}.set_quote_status($1,'accepted')`, [qId]))
+  await expectErr('العميل المسجّل لا يحوّل عرضاً', () => rpc(CUSTOMER, `SELECT ${S}.create_sale_from_quote($1)`, [qId]), /NOT_AUTHORIZED/)
+  await expectErr('مدير مؤسسة أخرى لا يحوّل عرضنا', () => rpc(OTHER_ADMIN, `SELECT ${S}.create_sale_from_quote($1)`, [qId]), /NOT_AUTHORIZED/)
+
+  const p1 = await stockOf(P1)
+  const q = await quoteRow(qId)
+  const OQ = (await rpc(ADMIN, `SELECT ${S}.create_sale_from_quote($1) AS id`, [qId])).rows[0].id
+  const o = await orderRow(OQ)
+  ok('أمر البيع ينسخ مجاميع العرض المثبَّتة كما هي', Number(o.total_amount) === Number(q.total) && Number(o.subtotal) === Number(q.subtotal) && Number(o.discount_amount) === 50000 && o.source_quote_id === qId, `${o.total_amount} vs ${q.total}`)
+  ok('مؤكَّد بقناة quote ويخصم المخزون (−1)', o.status === 'confirmed' && o.channel === 'quote' && (await stockOf(P1)) === p1 - 1)
+  const items = (await db.query(`SELECT name, line_total FROM ${S}.order_items WHERE order_id=$1 ORDER BY position`, [OQ])).rows
+  const f = (await db.query(`SELECT * FROM ${S}.order_financials WHERE order_id=$1`, [OQ])).rows[0]
+  ok('البنود والتكلفة تُنسخ: بندان، تكلفة 600,000، الربح (1,250,000−50,000)−600,000',
+    items.length === 2 && Number(f.cost_total) === 600000 && Number(f.profit) === 600000 && f.uncosted_items === 1, JSON.stringify([items, f]))
+  await expectErr('لا تحويل ثانٍ للعرض نفسه', () => rpc(ADMIN, `SELECT ${S}.create_sale_from_quote($1)`, [qId]), /QUOTE_ALREADY_CONVERTED/)
+  await denied('الفهرس الفريد يمنع ربط أمر فعّال ثانٍ بالعرض ولو مباشرة', () => db.query(
+    `INSERT INTO ${S}.orders(organization_id,user_id,customer_name,total_amount,source_quote_id) VALUES ($1,NULL,'x',1,$2)`, [ORG, qId])
+    .catch(e => { throw new Error('permission denied ' + e.message) }))
+  await setStatus(ADMIN, OQ, 'cancelled', 'خطأ إدخال')
+  ok('إلغاء أمر البيع يعيد المخزون', (await stockOf(P1)) === p1)
+  const again = await rpc(ADMIN, `SELECT ${S}.create_sale_from_quote($1) AS id`, [qId])
+  ok('بعد إلغاء الأمر يمكن تحويل العرض من جديد', Boolean(again.rows[0].id) && (await stockOf(P1)) === p1 - 1)
+}
+
+// — المدفوعات —
+{
+  const total = 2205000
+  const r1 = await pay(ADMIN, SALE1, 1000000)
+  let o = await orderRow(SALE1)
+  ok('دفعة جزئية: المدفوع 1,000,000 والحالة partial', Number(o.paid_amount) === 1000000 && o.payment_status === 'partial')
+  await expectErr('الدفع الزائد عن المتبقي مرفوض', () => pay(ADMIN, SALE1, 1205001), /OVERPAYMENT/)
+  await expectErr('دفع بالدولار على طلب بالليرة بلا سعر صرف مرفوض', () => pay(ADMIN, SALE1, 50, 'USD'), /RATE_REQUIRED/)
+  const r2 = await pay(ADMIN, SALE1, 50, 'USD', 14000, 'transfer_office')
+  o = await orderRow(SALE1)
+  const p2row = (await db.query(`SELECT * FROM ${S}.payments WHERE id=$1`, [r2.rows[0].id])).rows[0]
+  ok('دفع بالدولار يُحوَّل بسعر الصرف المُدخل: 50$ × 14,000 = 700,000', Number(p2row.applied_amount) === 700000 && Number(p2row.amount) === 50 && Number(p2row.exchange_rate) === 14000 && Number(o.paid_amount) === 1700000)
+  await pay(ADMIN, SALE1, total - 1700000)
+  o = await orderRow(SALE1)
+  ok('إكمال المبلغ يجعل الحالة paid', Number(o.paid_amount) === total && o.payment_status === 'paid')
+  await expectErr('لا دفع بعد السداد الكامل', () => pay(ADMIN, SALE1, 1), /OVERPAYMENT/)
+  for (const [label, amt, re] of [
+    ['مبلغ صفر مرفوض', 0, /INVALID_AMOUNT/],
+    ['مبلغ سالب مرفوض', -5, /INVALID_AMOUNT/],
+  ]) await expectErr(label, () => pay(ADMIN, SALE2, amt, 'USD'), re)
+  await expectErr('طريقة دفع غير معروفة مرفوضة', () => pay(ADMIN, SALE2, 10, 'USD', null, 'bitcoin'), /check constraint|payments_method_valid/i)
+  await expectErr('العميل المسجّل لا يسجّل دفعة', () => pay(CUSTOMER, SALE2, 10, 'USD'), /NOT_AUTHORIZED/)
+  await expectErr('مدير مؤسسة أخرى لا يسجّل دفعة على طلبنا', () => pay(OTHER_ADMIN, SALE2, 10, 'USD'), /NOT_AUTHORIZED/)
+
+  // إلغاء الدفعة
+  await expectErr('إلغاء الدفعة يتطلب سبباً', () => voidPay(ADMIN, r2.rows[0].id, '  '), /VOID_REASON_REQUIRED/)
+  await expectErr('العميل لا يلغي دفعة', () => voidPay(CUSTOMER, r2.rows[0].id, 'x'), /NOT_AUTHORIZED/)
+  await expectErr('طلب مدفوع لا يُلغى', () => setStatus(ADMIN, SALE1, 'shipped').then(() => setStatus(ADMIN, SALE1, 'cancelled')), /ORDER_HAS_PAYMENTS/)
+  await voidPay(ADMIN, r2.rows[0].id, 'حوالة لم تصل')
+  o = await orderRow(SALE1)
+  const voided = (await db.query(`SELECT voided_at, void_reason, voided_by FROM ${S}.payments WHERE id=$1`, [r2.rows[0].id])).rows[0]
+  ok('إلغاء الدفعة يخفّض المدفوع ويعيد الحالة partial ويسجّل السبب ومن ألغاها',
+    Number(o.paid_amount) === total - 700000 && o.payment_status === 'partial' && voided.void_reason === 'حوالة لم تصل' && voided.voided_by === ADMIN && voided.voided_at !== null)
+  await expectErr('لا إلغاء ثانٍ للدفعة نفسها', () => voidPay(ADMIN, r2.rows[0].id, 'تكرار'), /ALREADY_VOIDED/)
+  void r1
+
+  // طلب بالدولار: دفع بالليرة والدولار
+  await pay(ADMIN, SALE2, 3000000, 'SYP', 14000)
+  o = await orderRow(SALE2)
+  ok('دفع بالليرة على طلب بالدولار: 3,000,000 ÷ 14,000 = 214.29$', Number(o.paid_amount) === 214.29 && o.payment_status === 'partial')
+  await expectErr('دفعة دولار تتجاوز المتبقي بقرش واحد مرفوضة', () => pay(ADMIN, SALE2, 237.22, 'USD'), /OVERPAYMENT/)
+  await pay(ADMIN, SALE2, 237.21, 'USD')
+  o = await orderRow(SALE2)
+  ok('إكمال طلب الدولار تماماً 451.50$ ⇒ paid', Number(o.paid_amount) === 451.5 && o.payment_status === 'paid')
+
+  // دفعة مقدّمة على طلب معلّق ثم إلغاؤه بعد إلغاء الدفعة
+  const OD = (await placeOrder(CUSTOMER, [{ product_id: P2, quantity: 1 }])).rows[0].id
+  const dp = await pay(ADMIN, OD, 100000)
+  await expectErr('إلغاء طلب عليه عربون مرفوض', () => setStatus(ADMIN, OD, 'cancelled'), /ORDER_HAS_PAYMENTS/)
+  await voidPay(ADMIN, dp.rows[0].id, 'استرداد العربون')
+  await allowed('بعد إلغاء الدفعة يمكن إلغاء الطلب', () => setStatus(ADMIN, OD, 'cancelled', 'استرداد'))
+  o = await orderRow(OD)
+  ok('طلب ملغى بعد استرداد العربون: المدفوع صفر', Number(o.paid_amount) === 0 && o.payment_status === 'unpaid')
+}
+
+// — سجل الدفعات إلحاقي —
+await denied('لا UPDATE مباشر على الدفعات من API', () => rpc(ADMIN, `UPDATE ${S}.payments SET amount = 1`))
+await denied('لا DELETE مباشر على الدفعات من API', () => rpc(ADMIN, `DELETE FROM ${S}.payments`))
+await denied('لا INSERT مباشر على الدفعات من API', () => rpc(ADMIN,
+  `INSERT INTO ${S}.payments(organization_id,order_id,amount,currency,applied_amount) VALUES ($1,$2,1,'SYP',1)`, [ORG, SALE1]))
+await expectErr('حتى الدور الإداري لا يغيّر مبلغ دفعة (Trigger)', () => db.query(`UPDATE ${S}.payments SET amount = amount + 1`), /PAYMENT_IMMUTABLE/)
+await expectErr('ولا يعدّل دفعة ملغاة', () => db.query(`UPDATE ${S}.payments SET void_reason = 'تغيير' WHERE voided_at IS NOT NULL`), /PAYMENT_IMMUTABLE/)
+await asRole('authenticated', ADMIN, async () => {
+  const r = await db.query(`SELECT count(*)::int c FROM ${S}.payments`)
+  ok('المدير يقرأ الدفعات', r.rows[0].c >= 5)
+})
+await asRole('authenticated', OTHER_ADMIN, async () => {
+  const r = await db.query(`SELECT count(*)::int c FROM ${S}.payments`)
+  ok('مدير مؤسسة أخرى لا يرى دفعاتنا', r.rows[0].c === 0)
+})
+await denied('الزائر لا يقرأ الدفعات', () => asRole('anon', null, () => db.query(`SELECT * FROM ${S}.payments`)))
+await denied('الزائر لا يقرأ ربح الطلبات', () => asRole('anon', null, () => db.query(`SELECT * FROM ${S}.order_financials`)))
+await denied('عدّاد ترقيم الطلبات لا يُقرأ من API', () => rpc(ADMIN, `SELECT * FROM ${S}.order_counters`))
+
+// — المصاريف —
+let EXP
+await allowed('المدير يسجّل مصروفاً', async () => {
+  EXP = (await rpc(ADMIN, `INSERT INTO ${S}.expenses(organization_id,category,description,amount,currency,expense_date,payment_method)
+    VALUES ($1,'fuel','وقود سيارة التوصيل',250000,'SYP','2026-11-20','cash') RETURNING id`, [ORG])).rows[0].id
+})
+await allowed('المدير يسجّل مصروفاً بالدولار وبربطه بطلب', () => rpc(ADMIN,
+  `INSERT INTO ${S}.expenses(organization_id,category,description,amount,currency,order_id) VALUES ($1,'transport','شحن لوح من الميناء',40,'USD',$2)`, [ORG, SALE1]))
+await allowed('المدير يعدّل مصروفه', () => rpc(ADMIN, `UPDATE ${S}.expenses SET amount = 275000 WHERE id=$1`, [EXP]))
+await asRole('authenticated', ADMIN, async () => {
+  const r = await db.query(`SELECT amount, updated_at >= created_at AS touched FROM ${S}.expenses WHERE id=$1`, [EXP])
+  ok('التعديل محفوظ و updated_at يعمل', Number(r.rows[0].amount) === 275000 && r.rows[0].touched === true)
+})
+for (const [label, sql] of [
+  ['مبلغ صفر مرفوض', `INSERT INTO ${S}.expenses(organization_id,description,amount) VALUES ('${ORG}','س',0)`],
+  ['فئة غير معروفة مرفوضة', `INSERT INTO ${S}.expenses(organization_id,category,description,amount) VALUES ('${ORG}','crypto','س',5)`],
+  ['عملة غير مدعومة مرفوضة', `INSERT INTO ${S}.expenses(organization_id,description,amount,currency) VALUES ('${ORG}','س',5,'EUR')`],
+  ['وصف فارغ مرفوض', `INSERT INTO ${S}.expenses(organization_id,description,amount) VALUES ('${ORG}','  ',5)`],
+]) await expectErr(label, () => rpc(ADMIN, sql), /check constraint|violates/i)
+{
+  const otherSupplier = (await db.query(`INSERT INTO ${S}.suppliers(organization_id,name) VALUES ($1,'مورد غريب') RETURNING id`, [OTHER_ORG])).rows[0].id
+  await expectErr('ربط مصروف بمورّد من مؤسسة أخرى مرفوض', () => rpc(ADMIN,
+    `INSERT INTO ${S}.expenses(organization_id,description,amount,supplier_id) VALUES ($1,'س',5,$2)`, [ORG, otherSupplier]), /SUPPLIER_NOT_FOUND/)
+}
+await denied('العميل المسجّل لا يسجّل مصروفاً', () => rpc(CUSTOMER, `INSERT INTO ${S}.expenses(organization_id,description,amount) VALUES ($1,'س',5)`, [ORG]))
+await denied('الزائر لا يقرأ المصاريف', () => asRole('anon', null, () => db.query(`SELECT * FROM ${S}.expenses`)))
+await denied('مدير مؤسسة أخرى لا يسجّل مصروفاً باسمنا', () => rpc(OTHER_ADMIN, `INSERT INTO ${S}.expenses(organization_id,description,amount) VALUES ($1,'س',5)`, [ORG]))
+await asRole('authenticated', CUSTOMER, async () => {
+  const r = await db.query(`SELECT count(*)::int c FROM ${S}.expenses`)
+  ok('العميل المسجّل لا يرى مصاريف الشركة', r.rows[0].c === 0)
+})
+await asRole('authenticated', OTHER_ADMIN, async () => {
+  const seen = await db.query(`SELECT count(*)::int c FROM ${S}.expenses`)
+  const upd = await db.query(`UPDATE ${S}.expenses SET amount = 1 WHERE organization_id=$1`, [ORG])
+  const del = await db.query(`DELETE FROM ${S}.expenses WHERE organization_id=$1`, [ORG])
+  ok('مدير مؤسسة أخرى لا يرى ولا يعدّل ولا يحذف مصاريفنا', seen.rows[0].c === 0 && upd.affectedRows === 0 && del.affectedRows === 0)
+})
+await allowed('المدير يحذف مصروفاً', async () => {
+  const r = await rpc(ADMIN, `DELETE FROM ${S}.expenses WHERE id=$1`, [EXP])
+  if (r.affectedRows !== 1) throw new Error('لم يُحذف')
+})
+
+// — الترقيم والمخزون المباشر —
+{
+  const rows = (await db.query(`SELECT order_number FROM ${S}.orders`)).rows.map(r => r.order_number)
+  const seq = rows.map(n => Number(n.split('-')[2]))
+  ok('كل الطلبات مرقّمة بلا تكرار والتسلسل بلا فجوات (الفاشلة لم تستهلك أرقاماً)',
+    new Set(rows).size === rows.length && rows.every(n => /^S-\d{4}-\d{4}$/.test(n)) && Math.max(...seq) >= rows.length - 1,
+    JSON.stringify(rows))
+}
+await expectErr('الرقم لا يُفرض يدوياً', () => db.query(
+  `INSERT INTO ${S}.orders(organization_id,customer_name,total_amount,order_number) VALUES ('${ORG}','x',1,'S-1')`), /ORDER_NUMBER_AUTO/)
+await expectErr('الرقم لا يتغير بعد الإنشاء', () => db.query(`UPDATE ${S}.orders SET order_number='S-X' WHERE id='${SALE1}'`), /ORDER_NUMBER_IMMUTABLE/)
+await expectErr('قيد: المدفوع لا يتجاوز الإجمالي', () => db.query(`UPDATE ${S}.orders SET paid_amount = total_amount + 1 WHERE id='${SALE1}'`), /orders_paid_within_total|check constraint/i)
+await expectErr('قيد: طلب بلا مشترٍ مرفوض', () => db.query(`INSERT INTO ${S}.orders(organization_id,total_amount) VALUES ('${ORG}',1)`), /orders_has_buyer|check constraint/i)
+await expectErr('تعديل المخزون مباشرة ما زال مرفوضاً', () => rpc(ADMIN, `UPDATE ${S}.products SET stock_quantity = 999 WHERE id=$1`, [P1]), /STOCK_VIA_RPC_ONLY|permission/i)
+
+// — فحوص إضافية: الزائر والدوال الإدارية، عزل طلبات العملاء، عرض بالدولار —
+for (const [label, sql, params] of [
+  ['الزائر لا يستدعي create_sale', `SELECT ${S}.create_sale($1,'{"recipient_name":"x","items":[{"name":"b","quantity":1,"unit_price":1}]}'::jsonb)`, [ORG]],
+  ['الزائر لا يستدعي set_order_status', `SELECT ${S}.set_order_status($1,'confirmed','')`, [SALE1]],
+  ['الزائر لا يستدعي record_payment', `SELECT ${S}.record_payment($1,1,'SYP')`, [SALE1]],
+  ['الزائر لا يستدعي void_payment', `SELECT ${S}.void_payment(gen_random_uuid(),'x')`, []],
+  ['الزائر لا يستدعي create_sale_from_quote', `SELECT ${S}.create_sale_from_quote(gen_random_uuid())`, []],
+]) await denied(label, () => asRole('anon', null, () => db.query(sql, params)))
+await denied('لا أحد يستدعي apply_order_stock مباشرة', () => rpc(ADMIN, `SELECT ${S}.apply_order_stock($1, -1)`, [SALE1]))
+{
+  const OTHER_CUSTOMER = 'dddddddd-dddd-dddd-dddd-dddddddddddd'
+  await db.query(`INSERT INTO public.profiles(id,email,full_name) VALUES ($1,'d@x.co','عميل ثانٍ')`, [OTHER_CUSTOMER])
+  await db.query(`INSERT INTO public.organization_members VALUES ($1,$2,'member')`, [ORG, OTHER_CUSTOMER])
+  const mine = (await placeOrder(OTHER_CUSTOMER, [{ product_id: P2, quantity: 1 }])).rows[0].id
+  await asRole('authenticated', OTHER_CUSTOMER, async () => {
+    const seen = (await db.query(`SELECT id FROM ${S}.orders`)).rows.map(r => r.id)
+    const items = (await db.query(`SELECT count(*)::int c FROM ${S}.order_items WHERE order_id <> $1`, [mine])).rows[0].c
+    ok('العميل الثاني يرى طلبه فقط (لا طلبات غيره ولا بنودها)', seen.length === 1 && seen[0] === mine && items === 0, JSON.stringify(seen))
+  })
+  await expectErr('عميل لا يؤكد ولا يلغي طلب غيره', () => setStatus(OTHER_CUSTOMER, OA, 'cancelled'), /NOT_AUTHORIZED/)
+  await expectErr('عميل لا يدفع على طلب غيره', () => pay(OTHER_CUSTOMER, OA, 1), /NOT_AUTHORIZED/)
+}
+{
+  // تحويل عرض بالدولار: الإجمالي بالليرة بالسعر المثبَّت
+  const qId = (await saveQuote(ADMIN, ORG, null, {
+    recipient_name: 'عميل دولار', currency: 'USD', exchange_rate: 15000, tax_rate: 10,
+    items: [{ name: 'استشارة', quantity: 2, unit_price: 100.5 }],
+  })).rows[0].id
+  await asRole('authenticated', ADMIN, async () => {
+    await db.query(`SELECT ${S}.set_quote_status($1,'sent')`, [qId])
+    await db.query(`SELECT ${S}.set_quote_status($1,'accepted')`, [qId])
+  })
+  const oid = (await rpc(ADMIN, `SELECT ${S}.create_sale_from_quote($1) AS id`, [qId])).rows[0].id
+  const o = await orderRow(oid)
+  const q = await quoteRow(qId)
+  ok('تحويل عرض بالدولار: 221.10$ والإجمالي بالليرة 3,316,500 بسعر 15,000',
+    o.currency === 'USD' && Number(o.total_amount) === Number(q.total) && Number(o.total_amount) === 221.1 && Number(o.total_syp) === 3316500 && Number(o.exchange_rate) === 15000,
+    JSON.stringify([o.total_amount, o.total_syp]))
+  await pay(ADMIN, oid, 221.1, 'USD')
+  ok('سداد كامل لطلب الدولار بالقرش', (await orderRow(oid)).payment_status === 'paid')
+}
+
+// — تراجع الترحيل 9 —
+await allowed('سكربت تراجع الترحيل 9 يعمل', () => db.exec(file('supabase/rollback/20260711_sales_payments_expenses_down.sql')))
+{
+  const r = await db.query(`
+    SELECT (SELECT count(*)::int FROM information_schema.tables WHERE table_schema='solar_energy_syria'
+              AND table_name IN ('payments','expenses','order_item_costs','order_counters','order_financials')) AS tables,
+           (SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+              WHERE n.nspname='solar_energy_syria' AND p.proname IN
+              ('place_order','create_sale','create_sale_from_quote','set_order_status','record_payment','void_payment',
+               'apply_order_stock','payment_status_of','orders_assign_number','orders_freeze_number','payments_immutable','expenses_before_write')) AS funcs,
+           (SELECT count(*)::int FROM information_schema.columns WHERE table_schema='solar_energy_syria' AND table_name='orders'
+              AND column_name IN ('order_number','paid_amount','currency','payment_status','total_syp')) AS new_cols,
+           (SELECT count(*)::int FROM solar_energy_syria.orders WHERE user_id IS NULL) AS manual_left,
+           (SELECT count(*)::int FROM solar_energy_syria.orders) AS online_left`)
+  const x = r.rows[0]
+  ok('التراجع يحذف جداول ودوال وأعمدة المرحلة 6 ويُبقي طلبات العملاء', x.tables === 0 && x.funcs === 0 && x.new_cols === 0 && x.manual_left === 0 && x.online_left >= 1, JSON.stringify(x))
+  await allowed('بعد التراجع يعود إدراج الطلب المباشر (الشكل القديم)', () => rpc(CUSTOMER,
+    `INSERT INTO ${S}.orders(organization_id,user_id,total_amount,shipping_address,phone) VALUES ($1,$2,1,'x','1')`, [ORG, CUSTOMER]))
+  ok('بصمة public/auth بعد تراجع الترحيل 9 كما كانت', (await fingerprint()) === beforeSales)
+  await db.query(`DELETE FROM ${S}.orders`)
 }
 
 // — تراجع الترحيل 8 —

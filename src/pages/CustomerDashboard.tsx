@@ -7,6 +7,7 @@ import { useMyOrders } from '../hooks/useOrders'
 import { useSolarCalculator } from '../hooks/useSolarCalculator'
 import { formatCurrency, formatDate, formatNumber, formatUnit } from '../lib/format'
 import { cn } from '../lib/cn'
+import { PAYMENT_STATUS_META, orderBalance, orderCurrency, orderLabel } from '../lib/sales'
 import type { Order, SavedCalculation } from '../types'
 import { SYSTEM_TYPES, isDetailedResult } from '../lib/solar'
 import type { SolarSystemResult } from '../lib/solar'
@@ -105,13 +106,13 @@ function OrdersTab({ orders, loading, error }: { orders: Order[]; loading: boole
               className="w-full text-start px-4 sm:px-5 py-4 flex flex-wrap items-center gap-x-6 gap-y-2 hover:bg-neutral-50 focus-visible:outline-none focus-visible:bg-neutral-50"
             >
               <span className="min-w-[8rem]">
-                <span className="block font-bold text-fg nums" dir="ltr">#{order.id.slice(0, 8).toUpperCase()}</span>
+                <span className="block font-bold text-fg nums" dir="ltr">{orderLabel(order)}</span>
                 <span className="block text-xs text-fg-muted mt-0.5">{formatDate(order.created_at)}</span>
               </span>
               <OrderStatusBadge status={order.status} />
               <span className="text-sm text-fg-muted"><span className="nums">{formatNumber(count, 0)}</span> قطعة</span>
               <span className="ms-auto flex items-center gap-3">
-                <span className="font-extrabold text-fg nums">{formatCurrency(order.total_amount)}</span>
+                <span className="font-extrabold text-fg nums">{formatCurrency(order.total_amount, orderCurrency(order))}</span>
                 <ChevronDown className={cn('w-4 h-4 text-fg-muted transition-transform', open && 'rotate-180')} aria-hidden />
               </span>
             </button>
@@ -121,8 +122,8 @@ function OrdersTab({ orders, loading, error }: { orders: Order[]; loading: boole
                   <ul className="space-y-2 text-sm">
                     {order.items.map(item => (
                       <li key={item.id} className="flex justify-between gap-3">
-                        <span className="text-fg">{item.product?.name ?? 'منتج محذوف'} <span className="text-fg-muted nums">× {item.quantity}</span></span>
-                        <span className="font-medium text-fg nums whitespace-nowrap">{formatCurrency(item.unit_price * item.quantity)}</span>
+                        <span className="text-fg">{item.name || item.product?.name || 'منتج'} <span className="text-fg-muted nums">× {item.quantity}</span></span>
+                        <span className="font-medium text-fg nums whitespace-nowrap">{formatCurrency(item.line_total ?? item.unit_price * item.quantity, orderCurrency(order))}</span>
                       </li>
                     ))}
                   </ul>
@@ -130,6 +131,17 @@ function OrdersTab({ orders, loading, error }: { orders: Order[]; loading: boole
                 <dl className="grid gap-2 sm:grid-cols-2 text-sm pt-3 border-t border-line">
                   <div><dt className="text-fg-muted inline">العنوان: </dt><dd className="inline text-fg">{order.shipping_address}</dd></div>
                   <div><dt className="text-fg-muted inline">الهاتف: </dt><dd className="inline text-fg" dir="ltr">{order.phone}</dd></div>
+                  {order.payment_status && order.status !== 'cancelled' && (
+                    <div className="sm:col-span-2">
+                      <dt className="text-fg-muted inline">الدفع: </dt>
+                      <dd className="inline text-fg">
+                        {PAYMENT_STATUS_META[order.payment_status].label}
+                        {order.payment_status === 'partial' && (
+                          <span className="text-fg-muted"> — المتبقي <span className="nums">{formatCurrency(orderBalance(order), orderCurrency(order))}</span></span>
+                        )}
+                      </dd>
+                    </div>
+                  )}
                   {order.notes && <div className="sm:col-span-2"><dt className="text-fg-muted inline">ملاحظات: </dt><dd className="inline text-fg">{order.notes}</dd></div>}
                 </dl>
               </div>

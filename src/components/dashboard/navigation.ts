@@ -1,5 +1,5 @@
 import {
-  CalendarClock, FileText, Layers, LayoutDashboard, Package, Settings, ShoppingCart, Target, Users, Warehouse, type LucideIcon,
+  CalendarClock, FileText, Landmark, Layers, LayoutDashboard, Package, Receipt, Settings, ShoppingCart, Target, Users, Warehouse, type LucideIcon,
 } from 'lucide-react'
 
 // ======================================================
@@ -44,6 +44,13 @@ export const DASHBOARD_NAV: NavGroup[] = [
       { to: `${DASHBOARD_ROOT}/products`, label: 'المنتجات', icon: Package },
       { to: `${DASHBOARD_ROOT}/catalog`, label: 'الكتالوج', icon: Layers },
       { to: `${DASHBOARD_ROOT}/inventory`, label: 'المخزون', icon: Warehouse },
+    ],
+  },
+  {
+    label: 'المالية',
+    items: [
+      { to: `${DASHBOARD_ROOT}/finance`, label: 'الملخص المالي', icon: Landmark },
+      { to: `${DASHBOARD_ROOT}/expenses`, label: 'المصاريف', icon: Receipt },
     ],
   },
   {

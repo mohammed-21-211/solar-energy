@@ -68,3 +68,22 @@ describe('وحدة عروض الأسعار', () => {
     }
   })
 })
+
+describe('وحدة المبيعات والمالية', () => {
+  it('مجموعة المالية: الملخص ثم المصاريف', async () => {
+    const { DASHBOARD_NAV } = await import('./navigation')
+    const group = DASHBOARD_NAV.find(g => g.label === 'المالية')
+    expect(group?.items.map(i => i.to)).toEqual(['/admin/finance', '/admin/expenses'])
+  })
+
+  it('صفحات الطلب الفرعية (جديد، تفاصيل) تطابق قسم الطلبات', () => {
+    for (const path of ['/admin/orders', '/admin/orders/new', '/admin/orders/abc']) {
+      expect(buildBreadcrumbs(path)).toEqual([{ label: 'لوحة التحكم', to: '/admin' }, { label: 'الطلبات' }])
+    }
+  })
+
+  it('صفحتا المالية والمصاريف', () => {
+    expect(buildBreadcrumbs('/admin/finance')[1]).toEqual({ label: 'الملخص المالي' })
+    expect(buildBreadcrumbs('/admin/expenses')[1]).toEqual({ label: 'المصاريف' })
+  })
+})

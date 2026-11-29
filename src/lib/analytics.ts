@@ -20,6 +20,10 @@ export interface AnalyticsOrder {
   id: string
   status: OrderStatus
   total_amount: number
+  /** الإجمالي بالليرة بسعر الصرف المثبَّت (الترحيل 9). الطلبات القديمة بلا قيمة ⇒ total_amount (كلها بالليرة) */
+  total_syp?: number | null
+  currency?: 'SYP' | 'USD' | null
+  exchange_rate?: number | null
   created_at: string
   items?: AnalyticsOrderItem[] | null
 }
@@ -66,6 +70,11 @@ export interface DashboardAnalytics {
 
 const isCounted = (o: AnalyticsOrder) => o.status !== 'cancelled'
 
+/** قيمة الطلب بالليرة: لا تُجمع الدولارات مع الليرات بلا تحويل */
+const valueSyp = (o: AnalyticsOrder) => (o.total_syp && o.total_syp > 0 ? o.total_syp : o.total_amount ?? 0)
+/** معامل تحويل بنود الطلب إلى الليرة (بنود طلب بالدولار تُضرب بسعر صرفه المثبَّت) */
+const itemFactor = (o: AnalyticsOrder) => (o.currency === 'USD' && o.exchange_rate && o.exchange_rate > 0 ? o.exchange_rate : 1)
+
 export function delta(current: number, previous: number): Delta {
   return { current, previous, ratio: previous === 0 ? null : (current - previous) / previous }
 }
@@ -75,7 +84,7 @@ export function ordersInRange(orders: AnalyticsOrder[], range: DateRange): Analy
 }
 
 export function revenueOf(orders: AnalyticsOrder[]): number {
-  return orders.filter(isCounted).reduce((sum, o) => sum + (o.total_amount ?? 0), 0)
+  return orders.filter(isCounted).reduce((sum, o) => sum + valueSyp(o), 0)
 }
 
 /** مجموع المبيعات لكل فئة منتج (من بنود الطلب) — مرتبة تنازلياً، والفئات الصفرية تُحذف */
@@ -86,7 +95,7 @@ export function salesByCategory(orders: AnalyticsOrder[]): CategorySlice[] {
     for (const item of order.items ?? []) {
       const category = item.product?.category
       if (!category) continue
-      totals.set(category, (totals.get(category) ?? 0) + item.unit_price * item.quantity)
+      totals.set(category, (totals.get(category) ?? 0) + item.unit_price * item.quantity * itemFactor(order))
     }
   }
   return [...totals.entries()]
@@ -152,7 +161,7 @@ export function salesSeries(
     const d = new Date(order.created_at)
     if (Number.isNaN(d.getTime())) continue
     const point = index.get(bucket === 'day' ? dayKey(d) : monthKey(d))
-    if (point) point.value += order.total_amount ?? 0
+    if (point) point.value += valueSyp(order)
   }
 
   return { points, bucket }

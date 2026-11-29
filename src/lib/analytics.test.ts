@@ -146,3 +146,31 @@ describe('orderItemCount', () => {
     expect(orderItemCount({ items: null })).toBe(0)
   })
 })
+
+describe('طلبات بالدولار (المرحلة 6): لا خلط بين العملتين', () => {
+  const usd = (id: string, total: number, totalSyp: number): AnalyticsOrder => ({
+    id, created_at: '2026-11-12T10:00:00', total_amount: total, total_syp: totalSyp, currency: 'USD', exchange_rate: 14000,
+    status: 'confirmed', items: [{ quantity: 3, unit_price: 150.5, product: { category: 'panel' } }],
+  })
+
+  it('الإيراد يستخدم الإجمالي بالليرة المثبَّت لا مبلغ الدولار', () => {
+    expect(revenueOf([order('a', '2026-11-12T10:00:00', 1_000_000), usd('b', 451.5, 6_321_000)])).toBe(7_321_000)
+  })
+
+  it('الطلب القديم بلا total_syp يُحتسب بإجماليه (كله بالليرة)', () => {
+    expect(revenueOf([order('a', '2026-11-12T10:00:00', 900_000)])).toBe(900_000)
+  })
+
+  it('الفئات: بنود طلب الدولار تُضرب بسعر صرفه المثبَّت', () => {
+    expect(salesByCategory([usd('b', 451.5, 6_321_000)])).toEqual([{ category: 'panel', value: 6_321_000 }])
+  })
+
+  it('السلسلة الزمنية تجمع بالليرة', () => {
+    const { points } = salesSeries([usd('b', 451.5, 6_321_000)], range)
+    expect(points.reduce((s, p) => s + p.value, 0)).toBe(6_321_000)
+  })
+
+  it('الطلب الملغى لا يدخل الإيراد ولو بالدولار', () => {
+    expect(revenueOf([{ ...usd('b', 451.5, 6_321_000), status: 'cancelled' }])).toBe(0)
+  })
+})

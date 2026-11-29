@@ -14,6 +14,12 @@ export interface RecentOrder {
   id: string
   status: OrderStatus
   total_amount: number
+  /** من الترحيل 9: الإجمالي بالليرة وعملة الطلب (غائبة في الطلبات القديمة) */
+  total_syp?: number | null
+  currency?: 'SYP' | 'USD' | null
+  exchange_rate?: number | null
+  order_number?: string
+  customer_name?: string
   created_at: string
   items?: Array<{ quantity: number; unit_price: number; product?: { category?: ProductCategory | null } | null }> | null
   user?: { full_name: string | null } | null
@@ -33,7 +39,7 @@ export function useAdminAnalytics(range: DateRange) {
         supabase
           .from('orders')
           .select(`
-            id, status, total_amount, created_at,
+            *,
             items:order_items(quantity, unit_price, product:products(category)),
             user:profiles!orders_user_id_fkey(full_name)
           `)

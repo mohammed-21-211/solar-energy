@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowRight, CheckCircle2, Copy, Download, Pencil, Send, Share2, Trash2, XCircle } from 'lucide-react'
+import { ArrowRight, CheckCircle2, Copy, Download, Pencil, Send, Share2, ShoppingCart, Trash2, XCircle } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useCompany } from '../../context/CompanyContext'
 import { useQuote, useQuoteActions } from '../../hooks/useQuotes'
+import { useOrderForQuote, useSalesActions } from '../../hooks/useSales'
 import {
   QUOTE_STATUS_META, computeQuoteTotals, daysUntilExpiry, effectiveStatus, isEditable, todayISO,
 } from '../../lib/quotes'
@@ -21,7 +22,7 @@ import type { QuoteStatus } from '../../types'
 // تفاصيل عرض السعر: الإجراءات حسب الحالة، البنود، المجاميع، الربح الداخلي، وملف PDF
 // ======================================================
 
-type Pending = { kind: 'send' | 'accepted' | 'rejected' | 'delete' } | null
+type Pending = { kind: 'send' | 'accepted' | 'rejected' | 'delete' | 'convert' } | null
 
 export default function AdminQuoteDetail() {
   const { id } = useParams<{ id: string }>()
@@ -29,6 +30,8 @@ export default function AdminQuoteDetail() {
   const company = useCompany()
   const { quote, items, isLoading, error, missingTable, refetch } = useQuote(id)
   const { setStatus, deleteQuote, isSubmitting } = useQuoteActions()
+  const { order: linkedOrder, refetch: refetchOrder } = useOrderForQuote(id)
+  const { createSaleFromQuote, isSubmitting: converting } = useSalesActions()
   const [pending, setPending] = useState<Pending>(null)
   const [pdfBusy, setPdfBusy] = useState(false)
 
@@ -114,6 +117,15 @@ export default function AdminQuoteDetail() {
       navigate('/admin/quotes')
       return
     }
+    if (pending.kind === 'convert') {
+      const res = await createSaleFromQuote(quote.id)
+      setPending(null)
+      if (res.error) { toast.error(res.error); return }
+      toast.success('حُوِّل العرض إلى أمر بيع وخُصم المخزون')
+      refetchOrder()
+      navigate(`/admin/orders/${res.id}`)
+      return
+    }
     const target: QuoteStatus = pending.kind === 'send' ? 'sent' : pending.kind
     const { error: err } = await setStatus(quote.id, target)
     if (err) { toast.error(err); setPending(null); return }
@@ -126,6 +138,7 @@ export default function AdminQuoteDetail() {
     send: { title: 'إصدار العرض؟', description: 'بعد الإصدار يُثبَّت المحتوى ولا يمكن تعديله. إن احتجت تغييراً انسخه كمسودة جديدة.', label: 'إصدار', tone: 'primary' },
     accepted: { title: 'تسجيل العرض مقبولاً؟', description: 'لا يمكن تغيير الحالة بعد ذلك.', label: 'تسجيل القبول', tone: 'primary' },
     rejected: { title: 'تسجيل العرض مرفوضاً؟', description: 'لا يمكن تغيير الحالة بعد ذلك.', label: 'تسجيل الرفض', tone: 'danger' },
+    convert: { title: 'تحويل العرض إلى أمر بيع؟', description: 'يُنشأ أمر بيع مؤكَّد بنفس بنود العرض وأسعاره المثبَّتة، ويُخصم مخزون المنتجات. إن كان المخزون غير كافٍ يُرفض التحويل ولا يتغير شيء.', label: 'تحويل إلى أمر بيع', tone: 'primary' },
     delete: { title: 'حذف المسودة؟', description: 'تُحذف المسودة وبنودها نهائياً. العروض الصادرة لا تُحذف.', label: 'حذف', tone: 'danger' },
   }
 
@@ -161,6 +174,11 @@ export default function AdminQuoteDetail() {
               <Button variant="danger" icon={<Trash2 className="w-4 h-4" aria-hidden />} onClick={() => setPending({ kind: 'delete' })}>حذف</Button>
             </>
           )}
+          {quote.status === 'accepted' && (linkedOrder
+            ? <Link to={`/admin/orders/${linkedOrder.id}`} className="btn-secondary text-sm inline-flex items-center gap-2">
+                <ShoppingCart className="w-4 h-4" aria-hidden /> أمر البيع <span dir="ltr" className="font-mono">{linkedOrder.order_number}</span>
+              </Link>
+            : <Button icon={<ShoppingCart className="w-4 h-4" aria-hidden />} onClick={() => setPending({ kind: 'convert' })}>تحويل إلى أمر بيع</Button>)}
           {quote.status === 'sent' && (
             <>
               <Button icon={<CheckCircle2 className="w-4 h-4" aria-hidden />} onClick={() => setPending({ kind: 'accepted' })}>قبله العميل</Button>
@@ -261,7 +279,7 @@ export default function AdminQuoteDetail() {
         description={pending ? confirmCopy[pending.kind].description : undefined}
         confirmLabel={pending ? confirmCopy[pending.kind].label : undefined}
         tone={pending ? confirmCopy[pending.kind].tone : 'primary'}
-        loading={isSubmitting}
+        loading={isSubmitting || converting}
       />
     </div>
   )

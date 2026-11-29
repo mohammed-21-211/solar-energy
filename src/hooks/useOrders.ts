@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react'
 import { supabase, ORGANIZATION_ID } from '../supabase/client'
-import type { Order, OrderStatus } from '../types'
+import type { Order } from '../types'
 import { useAuth } from '../context/AuthContext'
+import { rpcText, salesErrorMessage } from '../lib/sales'
 
 // ======================================================
 // Hook لإدارة الطلبات (للعميل وللأدمن)
@@ -73,89 +74,36 @@ export function useAllOrders() {
   return { orders, isLoading, error, refetch: fetchOrders }
 }
 
-// Hook لإنشاء طلب جديد
+// Hook لإنشاء طلب جديد من المتجر.
+// ⚠️ الواجهة لا ترسل سعراً ولا مجموعاً: الخادم (place_order) يقرأ الأسعار من جدول المنتجات
+// ويحسب المجموع ويتحقق من توفر المنتج والمخزون. (يغلق ثغرة S1 — الترحيل 9)
 export function useCreateOrder() {
   const { user } = useAuth()
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   const createOrder = async (params: {
-    items: Array<{ productId: string; quantity: number; unitPrice: number }>
-    totalAmount: number
+    items: Array<{ productId: string; quantity: number }>
     shippingAddress: string
     phone: string
     notes?: string
-  }) => {
-    if (!user) return { error: 'يجب تسجيل الدخول أولاً' }
+  }): Promise<{ error: string | null; orderId: string | null }> => {
+    if (!user) return { error: 'يجب تسجيل الدخول أولاً', orderId: null }
     setIsSubmitting(true)
-
     try {
-      // إنشاء الطلب الرئيسي
-      const { data: order, error: orderError } = await supabase
-        .from('orders')
-        .insert({
-          organization_id: ORGANIZATION_ID,
-          user_id: user.id,
-          total_amount: params.totalAmount,
-          shipping_address: params.shippingAddress,
-          phone: params.phone,
-          notes: params.notes ?? null,
-          status: 'pending' as const,
-        })
-        .select()
-        .single()
-
-      if (orderError || !order) throw new Error(orderError?.message ?? 'فشل إنشاء الطلب')
-      const orderId = (order as { id: string }).id
-
-      // إنشاء عناصر الطلب
-      const orderItems = params.items.map(item => ({
-        organization_id: ORGANIZATION_ID,
-        order_id: orderId,
-        product_id: item.productId,
-        quantity: item.quantity,
-        unit_price: item.unitPrice,
-      }))
-
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { error: itemsError } = await (supabase.from('order_items') as any).insert(orderItems)
-      if (itemsError) throw new Error((itemsError as Error).message)
-
-      return { error: null, orderId }
-    } catch (err) {
-      return { error: err instanceof Error ? err.message : 'فشل إنشاء الطلب', orderId: null }
+      const { data, error } = await (supabase.rpc as any)('place_order', {
+        p_organization_id: ORGANIZATION_ID,
+        p_items: params.items.map(i => ({ product_id: i.productId, quantity: i.quantity })),
+        p_shipping_address: params.shippingAddress,
+        p_phone: params.phone,
+        p_notes: params.notes ?? '',
+      })
+      if (error) return { error: salesErrorMessage(rpcText(error)), orderId: null }
+      return { error: null, orderId: (data as string) ?? null }
     } finally {
       setIsSubmitting(false)
     }
   }
 
   return { createOrder, isSubmitting }
-}
-
-// Hook لتحديث حالة الطلب (للأدمن)
-export function useUpdateOrderStatus() {
-  const [isUpdating, setIsUpdating] = useState(false)
-
-  const updateStatus = async (orderId: string, status: OrderStatus) => {
-    setIsUpdating(true)
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { error } = await (supabase.from('orders') as any)
-      .update({ status, updated_at: new Date().toISOString() })
-      .eq('id', orderId)
-    setIsUpdating(false)
-    return { error: error?.message ?? null }
-  }
-
-  return { updateStatus, isUpdating }
-}
-
-// ترجمة حالة الطلب إلى العربية مع لون مناسب
-export function getOrderStatusInfo(status: OrderStatus) {
-  const statusMap: Record<OrderStatus, { label: string; color: string; bg: string }> = {
-    pending:   { label: 'قيد المراجعة',   color: 'text-sun-700',   bg: 'bg-sun-100' },
-    confirmed: { label: 'مؤكد',           color: 'text-sky2-700',  bg: 'bg-sky2-100' },
-    shipped:   { label: 'تم الشحن',       color: 'text-leaf-700',  bg: 'bg-leaf-100' },
-    delivered: { label: 'تم التسليم',     color: 'text-leaf-800',  bg: 'bg-leaf-200' },
-    cancelled: { label: 'ملغي',           color: 'text-red-700',   bg: 'bg-red-100' },
-  }
-  return statusMap[status]
 }

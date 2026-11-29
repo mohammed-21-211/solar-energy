@@ -27,6 +27,10 @@ const NotFound          = lazy(() => import('./pages/NotFound'))
 const DashboardLayout = lazy(() => import('./components/dashboard/DashboardLayout'))
 const AdminOverview   = lazy(() => import('./pages/admin/Overview'))
 const AdminOrders     = lazy(() => import('./pages/admin/Orders'))
+const AdminOrderDetail = lazy(() => import('./pages/admin/OrderDetail'))
+const AdminSaleEditor = lazy(() => import('./pages/admin/SaleEditor'))
+const AdminExpenses   = lazy(() => import('./pages/admin/Expenses'))
+const AdminFinance    = lazy(() => import('./pages/admin/Finance'))
 const AdminProducts   = lazy(() => import('./pages/admin/Products'))
 const AdminCatalog    = lazy(() => import('./pages/admin/Catalog'))
 const AdminInventory  = lazy(() => import('./pages/admin/Inventory'))
@@ -115,6 +119,10 @@ export default function App() {
               <Route path="quotes/:id" element={<AdminQuoteDetail />} />
               <Route path="quotes/:id/edit" element={<AdminQuoteEditor />} />
               <Route path="orders"   element={<AdminOrders />} />
+              <Route path="orders/new" element={<AdminSaleEditor />} />
+              <Route path="orders/:id" element={<AdminOrderDetail />} />
+              <Route path="expenses" element={<AdminExpenses />} />
+              <Route path="finance"  element={<AdminFinance />} />
               <Route path="products"  element={<AdminProducts />} />
               <Route path="catalog"   element={<AdminCatalog />} />
               <Route path="inventory" element={<AdminInventory />} />

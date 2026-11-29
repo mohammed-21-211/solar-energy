@@ -33,12 +33,12 @@ export default function AdminOverview() {
     {
       key: 'id',
       header: 'الطلب',
-      cell: o => <span className="font-medium nums" dir="ltr">#{o.id.slice(0, 8).toUpperCase()}</span>,
+      cell: o => <span className="font-medium nums" dir="ltr">{o.order_number || `#${o.id.slice(0, 8).toUpperCase()}`}</span>,
     },
-    { key: 'customer', header: 'العميل', cell: o => o.user?.full_name ?? 'عميل', hideOnMobile: true },
+    { key: 'customer', header: 'العميل', cell: o => o.customer_name || o.user?.full_name || 'عميل', hideOnMobile: true },
     { key: 'date', header: 'التاريخ', cell: o => formatDateTime(o.created_at), hideOnMobile: true },
     { key: 'items', header: 'البنود', align: 'center', cell: o => <span className="nums">{formatNumber(orderItemCount(o), 0)}</span> },
-    { key: 'total', header: 'المبلغ', align: 'end', cell: o => <span className="font-bold nums">{formatCurrency(o.total_amount)}</span> },
+    { key: 'total', header: 'المبلغ', align: 'end', cell: o => <span className="font-bold nums">{formatCurrency(o.total_amount, o.currency ?? 'SYP')}</span> },
     { key: 'status', header: 'الحالة', align: 'center', cell: o => <OrderStatusBadge status={o.status} /> },
   ], [])
 

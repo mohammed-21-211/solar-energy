@@ -60,6 +60,12 @@ vi.mock('../../hooks/useProducts', () => ({
 vi.mock('../../hooks/useInventory', () => ({
   useProductCosts: () => ({ costs: { p1: { product_id: 'p1', purchase_price: 40, cost_currency: 'USD' } }, isLoading: false, missingTable: false, refetch: vi.fn() }),
 }))
+const salesState = { linkedOrder: null as { id: string; order_number: string } | null }
+const createSaleFromQuote = vi.fn(async (_id: string) => ({ error: null as string | null, id: 'order-new' as string | null }))
+vi.mock('../../hooks/useSales', () => ({
+  useOrderForQuote: () => ({ order: salesState.linkedOrder, refetch: vi.fn() }),
+  useSalesActions: () => ({ isSubmitting: false, createSaleFromQuote }),
+}))
 vi.mock('react-hot-toast', () => ({ default: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }))
 
 const generateQuotePdf = vi.fn(async () => new Uint8Array([0x25, 0x50, 0x44, 0x46]))
@@ -81,6 +87,7 @@ function renderAt(path: string) {
         <Route path="/admin/quotes/new" element={<AdminQuoteEditor />} />
         <Route path="/admin/quotes/:id" element={<AdminQuoteDetail />} />
         <Route path="/admin/quotes/:id/edit" element={<AdminQuoteEditor />} />
+        <Route path="/admin/orders/:id" element={<p>صفحة الطلب</p>} />
       </Routes>
     </MemoryRouter>,
   )
@@ -89,6 +96,7 @@ function renderAt(path: string) {
 beforeEach(() => {
   state.quotes = []; state.quote = null; state.items = []; state.settings = null; state.missingTable = false
   state.customers = []; state.leads = []; state.products = []
+  salesState.linkedOrder = null
   vi.clearAllMocks()
   URL.createObjectURL = vi.fn(() => 'blob:x')
   URL.revokeObjectURL = vi.fn()
@@ -293,6 +301,28 @@ describe('تفاصيل العرض', () => {
     }
     expect(screen.getByRole('button', { name: /نسخ كمسودة/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /تنزيل PDF/ })).toBeInTheDocument()
+  })
+
+  it('المقبول: «تحويل إلى أمر بيع» بتأكيد ثم يستدعي create_sale_from_quote', async () => {
+    setup({ status: 'accepted' })
+    fireEvent.click(screen.getByRole('button', { name: /تحويل إلى أمر بيع/ }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(/يُخصم مخزون المنتجات/)).toBeInTheDocument()
+    expect(createSaleFromQuote).not.toHaveBeenCalled()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'تحويل إلى أمر بيع' }))
+    await waitFor(() => expect(createSaleFromQuote).toHaveBeenCalledWith('q1'))
+  })
+
+  it('المقبول المحوَّل: رابط أمر البيع بدل زر التحويل (لا تحويل مكرر)', () => {
+    salesState.linkedOrder = { id: 'o1', order_number: 'S-2026-0001' }
+    setup({ status: 'accepted' })
+    expect(screen.queryByRole('button', { name: /تحويل إلى أمر بيع/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /S-2026-0001/ })).toHaveAttribute('href', '/admin/orders/o1')
+  })
+
+  it('غير المقبول لا يعرض زر التحويل', () => {
+    setup({ status: 'sent' })
+    expect(screen.queryByRole('button', { name: /تحويل إلى أمر بيع/ })).not.toBeInTheDocument()
   })
 
   it('«مُرسل» منتهي الصلاحية يظهر منتهياً مع تنبيه', () => {

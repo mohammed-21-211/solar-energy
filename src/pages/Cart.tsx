@@ -20,7 +20,7 @@ import { buttonClasses } from '../components/ui/buttonStyles'
 
 // ======================================================
 // السلة — خطوتان: ① مراجعة المنتجات ② بيانات التوصيل
-// منطق الطلب نفسه دون تغيير (useCreateOrder)
+// الطلب عبر useCreateOrder → place_order (التسعير في الخادم)
 // ======================================================
 
 type Step = 'review' | 'delivery'
@@ -61,8 +61,8 @@ export default function Cart() {
     }
 
     const { error } = await createOrder({
-      items: items.map(i => ({ productId: i.product.id, quantity: i.quantity, unitPrice: i.product.price })),
-      totalAmount: totalPrice,
+      // الأسعار والمجموع يحسبهما الخادم من جدول المنتجات؛ نرسل المعرّف والكمية فقط
+      items: items.map(i => ({ productId: i.product.id, quantity: i.quantity })),
       shippingAddress: formatShippingAddress(form),
       phone: form.phone.trim(),
       notes: form.notes.trim() || undefined,
@@ -188,6 +188,7 @@ export default function Cart() {
                 <span className="text-sm text-fg-muted">الإجمالي</span>
                 <span className="text-2xl font-extrabold text-fg nums">{formatCurrency(totalPrice)}</span>
               </div>
+              <p className="-mt-2 mb-4 text-xs text-fg-muted">تقديري بأسعار عرضها المتجر؛ يُحسب المبلغ النهائي عند إرسال الطلب بأسعار اليوم.</p>
 
               {!user ? (
                 <div className="space-y-2">

@@ -40,7 +40,6 @@ const ORDERS: Array<Order & { user?: { full_name: string | null; email: string |
   },
 ]
 
-const updateStatus = vi.fn(async () => ({ error: null }))
 const createProduct = vi.fn(async () => ({ error: null, id: 'new-product' }))
 const adjustStock = vi.fn(async () => ({ error: null, stock: 25 }))
 const setStock = vi.fn(async () => ({ error: null, stock: 10 }))
@@ -53,7 +52,6 @@ const refetchProducts = vi.fn()
 vi.mock('../../hooks/useOrders', async importOriginal => ({
   ...(await importOriginal<typeof import('../../hooks/useOrders')>()),
   useAllOrders: () => ({ orders: ORDERS, isLoading: false, error: null, refetch: refetchOrders }),
-  useUpdateOrderStatus: () => ({ updateStatus, isUpdating: false }),
 }))
 
 vi.mock('../../hooks/useProducts', async importOriginal => ({
@@ -147,24 +145,15 @@ describe('الطلبات', () => {
     expect(table().getByText('ليلى حسن')).toBeInTheDocument()
   })
 
-  it('النقر على صف يفتح درج التفاصيل مع البنود', () => {
+  it('النقر على صف ينتقل إلى صفحة الطلب (لا درج ولا تغيير حالة من القائمة)', () => {
     wrap(<AdminOrders />)
     fireEvent.click(table().getByText('سامر الأحمد'))
-    const drawer = screen.getByRole('dialog')
-    expect(within(drawer).getByText('دمشق - المزة')).toBeInTheDocument()
-    expect(within(drawer).getByText('الاتصال قبل التسليم')).toBeInTheDocument()
-    expect(within(drawer).getByText('لوح شمسي 550 واط')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('تغيير الحالة يتطلب تأكيداً قبل الحفظ', async () => {
+  it('زر «أمر بيع جديد» يقود إلى المحرّر', () => {
     wrap(<AdminOrders />)
-    fireEvent.click(table().getByText('سامر الأحمد'))
-    fireEvent.change(screen.getByLabelText('تغيير حالة الطلب'), { target: { value: 'cancelled' } })
-    expect(updateStatus).not.toHaveBeenCalled()
-
-    const confirm = screen.getByRole('dialog', { name: 'تأكيد تغيير الحالة' })
-    fireEvent.click(within(confirm).getByRole('button', { name: 'تحديث الحالة' }))
-    expect(updateStatus).toHaveBeenCalledWith('aaaaaaaa-1111-2222-3333-444444444444', 'cancelled')
+    expect(screen.getByRole('link', { name: /أمر بيع جديد/ })).toHaveAttribute('href', '/admin/orders/new')
   })
 })
 
