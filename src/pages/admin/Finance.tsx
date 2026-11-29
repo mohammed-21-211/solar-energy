@@ -4,7 +4,7 @@ import { Banknote, Hourglass, Receipt, Scale } from 'lucide-react'
 import { useAllOrders } from '../../hooks/useOrders'
 import { useExpenses, usePayments } from '../../hooks/useSales'
 import { presetRange, type DatePreset, type DateRange } from '../../lib/dateRange'
-import { formatCurrency, formatDate } from '../../lib/format'
+import { formatCurrency, formatDate, formatNumber } from '../../lib/format'
 import { CURRENCY_LIST } from '../../lib/quotes'
 import {
   EXPENSE_CATEGORIES, orderBalance, orderBuyerName, orderCurrency, orderLabel, summarizeFinance, type ByCurrency,
@@ -76,7 +76,7 @@ export default function AdminFinance() {
               label="المتبقي على الطلبات"
               value={money(summary.receivables)}
               icon={Hourglass}
-              hint={summary.unpaidOrders ? `${summary.unpaidOrders} طلب غير مسدّد (كل الفترات)` : 'لا ديون مستحقة'}
+              hint={summary.unpaidOrders ? `${formatNumber(summary.unpaidOrders, 0)} طلب غير مسدّد (كل الفترات)` : 'لا ديون مستحقة'}
             />
           </section>
 

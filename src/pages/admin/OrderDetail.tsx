@@ -83,7 +83,7 @@ export default function AdminOrderDetail() {
 
   const confirmDescription = (s: OrderStatus): string => {
     if (s === 'confirmed') return 'يُخصم مخزون المنتجات في هذه اللحظة. إن كان المخزون غير كافٍ يُرفض التأكيد ولا يتغير شيء.'
-    if (s === 'cancelled') return order.stock_deducted ? 'يُعاد مخزون المنتجات إلى المستودع. لا يمكن التراجع عن الإلغاء.' : 'لا يمكن التراجع عن الإلغاء.'
+    if (s === 'cancelled') return order.stock_deducted && items.some(i => i.product_id) ? 'يُعاد مخزون المنتجات إلى المستودع. لا يمكن التراجع عن الإلغاء.' : 'لا يمكن التراجع عن الإلغاء.'
     return 'لا يمكن الرجوع إلى حالة سابقة.'
   }
 

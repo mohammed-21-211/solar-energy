@@ -57,7 +57,12 @@ export function PaymentDialog({ open, onClose, order, suggestedRate, onSaved }: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
-  const set = <K extends keyof PaymentForm>(key: K, value: PaymentForm[K]) => setForm(f => ({ ...f, [key]: value }))
+  // بعد أول محاولة إرسال: التحقق مباشر أثناء الكتابة (لا يبقى خطأ قديم ظاهراً بعد تصحيح الحقل)
+  const set = <K extends keyof PaymentForm>(key: K, value: PaymentForm[K]) => {
+    const next = { ...form, [key]: value }
+    setForm(next)
+    if (hasErrors(errors)) setErrors(validatePayment(next, order))
+  }
 
   const preview = useMemo(() => {
     if (form.currency === target) return null
@@ -127,7 +132,7 @@ export function PaymentDialog({ open, onClose, order, suggestedRate, onSaved }: 
         </Field>
         {balance > 0 && (
           <div className="sm:col-span-2">
-            <Button variant="ghost" size="sm" onClick={() => setForm(f => ({ ...f, currency: target, exchange_rate: '', amount: String(balance) }))}>
+            <Button variant="ghost" size="sm" onClick={() => { setErrors({}); setForm(f => ({ ...f, currency: target, exchange_rate: '', amount: String(balance) })) }}>
               تسديد كامل المتبقي ({formatCurrency(balance, target)})
             </Button>
           </div>

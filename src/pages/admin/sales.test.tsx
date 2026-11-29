@@ -273,6 +273,27 @@ describe('صفحة الطلب', () => {
     await waitFor(() => expect(actions.recordPayment).toHaveBeenCalledWith('o1', expect.objectContaining({ amount: '50', currency: 'USD', exchange_rate: '14000' })))
   })
 
+  it('خطأ سعر الصرف يختفي فور تصحيح الحقل (لا خطأ قديم ظاهر)', async () => {
+    setup()
+    fireEvent.click(screen.getByRole('button', { name: /تسجيل دفعة/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'تسجيل دفعة' })
+    fireEvent.change(within(dialog).getByLabelText(/عملة الدفع/), { target: { value: 'USD' } })
+    fireEvent.change(within(dialog).getByLabelText(/^المبلغ/), { target: { value: '50' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'تسجيل الدفعة' }))
+    expect(await within(dialog).findByText(/أدخل سعر الصرف لتحويل الدفعة/)).toBeInTheDocument()
+    fireEvent.change(within(dialog).getByLabelText(/سعر صرف الدولار/), { target: { value: '14000' } })
+    expect(within(dialog).queryByText(/أدخل سعر الصرف لتحويل الدفعة/)).toBeNull()
+  })
+
+  it('إلغاء طلب بلا بنود مخزنية لا يذكر إعادة المخزون', async () => {
+    state.detail = order({ items: [{ id: 'i2', order_id: 'o1', product_id: null, name: 'تركيب', quantity: 1, unit_price: 1, line_total: 1 }] })
+    state.payments = []
+    renderAt('/admin/orders/o1')
+    fireEvent.click(screen.getByRole('button', { name: /إلغاء الطلب/ }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).queryByText(/يُعاد مخزون/)).toBeNull()
+  })
+
   it('إلغاء الدفعة يتطلب سبباً ويُبقيها في السجل', async () => {
     setup()
     fireEvent.click(screen.getByRole('button', { name: /إلغاء دفعة/ }))
