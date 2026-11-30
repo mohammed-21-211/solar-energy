@@ -47,9 +47,9 @@ describe('محتوى الملف (لا تكلفة ولا ربح)', () => {
 
   it('المجاميع من القيم المحفوظة في الخادم، بصيغة الواجهة نفسها', () => {
     const c = buildQuoteContent({ quote: quote(), items: [item()], company })
-    expect(c.totals.map(t => t.label)).toEqual(['مجموع البنود', 'الخصم (١٠%)', 'الضريبة (٥%)', 'الإجمالي'])
-    expect(c.totals[3]).toMatchObject({ value: '٢,٣٦٢,٥٠٠ ل.س', emphasis: true })
-    expect(c.totals[1].value).toBe('− ٢٥٠,٠٠٠ ل.س')
+    expect(c.totals.map(t => t.label)).toEqual(['مجموع البنود', 'الخصم (10%)', 'الضريبة (5%)', 'الإجمالي'])
+    expect(c.totals[3]).toMatchObject({ value: '2,362,500 ل.س', emphasis: true })
+    expect(c.totals[1].value).toBe('− 250,000 ل.س')
   })
 
   it('يخفي سطر الخصم والضريبة حين يكونان صفراً', () => {
@@ -62,10 +62,10 @@ describe('محتوى الملف (لا تكلفة ولا ربح)', () => {
       quote: quote({ currency: 'USD', exchange_rate: 14000, subtotal: 300, discount_type: 'none', discount_amount: 0, tax_amount: 0, tax_rate: 0, total: 300 }),
       items: [item({ unit_price: 100, quantity: 3, line_total: 300 })], company,
     })
-    expect(c.totals[c.totals.length - 1].value).toBe('٣٠٠.٠٠ $')
-    expect(c.table.rows[0].unitPrice).toBe('١٠٠.٠٠')
-    expect(c.totalsNote).toContain('٤,٢٠٠,٠٠٠ ل.س')
-    expect(c.totalsNote).toContain('١٤,٠٠٠')
+    expect(c.totals[c.totals.length - 1].value).toBe('300.00 $')
+    expect(c.table.rows[0].unitPrice).toBe('100.00')
+    expect(c.totalsNote).toContain('4,200,000 ل.س')
+    expect(c.totalsNote).toContain('14,000')
   })
 
   it('بلا سعر صرف لا معادل ولا سطر ملاحظة', () => {

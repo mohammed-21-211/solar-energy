@@ -120,7 +120,7 @@ describe('صفحة تفاصيل المنتج', () => {
     renderAt()
     expect(screen.getByRole('heading', { level: 1, name: SAMPLE.name })).toBeInTheDocument()
     expect(screen.getByRole('rowheader', { name: 'القدرة' })).toBeInTheDocument()
-    expect(screen.getByText(/متبقٍ ٣ فقط/)).toBeInTheDocument()
+    expect(screen.getByText(/متبقٍ 3 فقط/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /أضف إلى السلة/ })).toBeEnabled()
     // بدون رقم واتساب لا يظهر زر الاستفسار
     expect(screen.queryByText(/استفسر عن هذا المنتج/)).toBeNull()
@@ -145,5 +145,18 @@ describe('صفحة تفاصيل المنتج', () => {
     renderAt()
     expect(screen.getByRole('heading', { level: 1, name: 'المنتج غير موجود' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /العودة إلى المنتجات/ })).toHaveAttribute('href', '/shop')
+  })
+})
+
+describe('نص البطل المرسوم مسبقاً في index.html', () => {
+  it('يطابق نصوص الشركة الافتراضية (وإلا يظهر نص قديم لحظة التحميل)', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const { DEFAULT_COMPANY } = await import('../config/company')
+    const html = readFileSync(join(process.cwd(), 'index.html'), 'utf8')
+    const words = DEFAULT_COMPANY.heroTitle.split(' ')
+    expect(html).toContain(`${words.slice(0, -2).join(' ')} <span class="text-sun-gradient">${words.slice(-2).join(' ')}</span>`)
+    expect(html).toContain(DEFAULT_COMPANY.heroSubtitle)
+    expect(html).toContain(`</span></span>${DEFAULT_COMPANY.tagline}</p>`)
   })
 })

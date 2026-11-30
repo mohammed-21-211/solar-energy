@@ -1,3 +1,4 @@
+@import './styles/fonts.css';
 @import './styles/tokens.css';
 
 @tailwind base;
@@ -162,3 +163,197 @@
     text-decoration: none;
   }
 }
+
+/* ============================================================
+   حركة الموقع العام — ظهور عند التمرير + عناصر البطل
+   (تُلغى تلقائياً مع "تقليل الحركة" عبر القاعدة في @layer base)
+   ============================================================ */
+@layer components {
+  .reveal {
+    opacity: 0;
+    transition:
+      opacity 800ms cubic-bezier(0.16, 1, 0.3, 1),
+      transform 900ms cubic-bezier(0.16, 1, 0.3, 1);
+    transition-delay: var(--reveal-delay, 0ms);
+    will-change: opacity, transform;
+  }
+  .reveal-up    { transform: translate3d(0, 36px, 0); }
+  .reveal-start { transform: translate3d(40px, 0, 0); }   /* RTL: يدخل من اليمين */
+  .reveal-end   { transform: translate3d(-40px, 0, 0); }
+  .reveal-zoom  { transform: scale(0.94); }
+  .reveal.is-visible { opacity: 1; transform: none; }
+
+  /* دخول عناصر البطل عند التحميل */
+  .hero-in {
+    opacity: 0;
+    animation: heroIn 1000ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    animation-delay: var(--d, 0ms);
+  }
+
+  /* البطل عند التمرير: --hp من 0 (أعلى الصفحة) إلى 1 (نهاية البطل) يكتبها Home.tsx */
+  .hero-fade {
+    opacity: calc(1 - var(--hp, 0) * 1.25);
+    transform: translate3d(0, calc(var(--hp, 0) * -80px), 0) scale(calc(1 - var(--hp, 0) * 0.05));
+    will-change: opacity, transform;
+  }
+  .hero-fade-fast { opacity: calc(1 - var(--hp, 0) * 3); }
+  .hero-parallax { transform: translate3d(0, calc(var(--hp, 0) * 140px), 0); will-change: transform; }
+
+  /* العنوان (أكبر عنصر — LCP): يرتفع بلا إخفاء حتى يُرسم فوراً */
+  .hero-rise { animation: heroRise 900ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+
+  /* صورة البطل: تكبير بطيء (Ken Burns) */
+  .ken-burns { animation: kenBurns 24s ease-out forwards; transform-origin: 60% 40%; }
+
+  /* توهج الشمس */
+  .sun-glow { animation: sunPulse 7s ease-in-out infinite; }
+
+  /* بطاقة عائمة */
+  .float-y { animation: floatY 6s ease-in-out infinite; }
+
+  /* مؤشر التمرير */
+  .scroll-dot { animation: scrollDot 1.8s ease-in-out infinite; }
+
+  /* شريط متحرك لا نهائي (RTL) */
+  .marquee-track { animation: marquee 40s linear infinite; }
+  .marquee:hover .marquee-track { animation-play-state: paused; }
+
+  /* تدفق الطاقة (شريط صغير يعبر من اليمين لليسار) */
+  .energy-flow { animation: energyFlow 2.6s ease-in-out infinite; }
+
+  /* نص بتدرّج ذهبي */
+  .text-sun-gradient {
+    background: linear-gradient(100deg, #F9D98E 0%, #F2B53A 45%, #E09F1F 100%);  /* ثابت في الوضعين (فوق خلفيات داكنة) */
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    /* مساحة إضافية للتدرّج حتى لا تُقتطع أطراف الحروف العربية (النقاط والذيول) */
+    padding: 0.12em 0.04em 0.28em;
+    margin: -0.12em -0.04em -0.28em;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
+
+  /* خطوط التدفق في بطاقة البطل */
+  .flow-dash { animation: flowDash 0.9s linear infinite; }
+  /* حلقة البطارية تمتلئ عند التحميل */
+  .ring-fill {
+    stroke-dashoffset: var(--ring-from);
+    animation: ringFill 1800ms cubic-bezier(0.16, 1, 0.3, 1) 1100ms forwards;
+  }
+  /* أعمدة الإنتاج تنمو بالتتابع */
+  .bar-grow {
+    transform: scaleY(0);
+    transform-origin: bottom;
+    animation: barGrow 900ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    animation-delay: var(--d, 0ms);
+  }
+  /* لمعة تعبر الزر */
+  .btn-shine::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(110deg, transparent 30%, rgb(255 255 255 / 0.55) 50%, transparent 70%);
+    transform: translateX(120%);
+    animation: shine 4.5s ease-in-out 2s infinite;
+    pointer-events: none;
+  }
+
+  /* زجاج داكن فوق الصور. تمويه الخلفية (backdrop-filter) مكلف جداً على الجوال، فيُفعَّل على الشاشات الكبيرة فقط
+     وتعوّضه على الجوال خلفية أكثر عتمة */
+  .glass-dark {
+    background: rgb(8 27 20 / 0.72);
+    border: 1px solid rgb(255 255 255 / 0.14);
+  }
+  @media (min-width: 1024px) {
+    .glass-dark {
+      background: rgb(8 27 20 / 0.45);
+      backdrop-filter: blur(14px) saturate(140%);
+      -webkit-backdrop-filter: blur(14px) saturate(140%);
+    }
+  }
+
+  /* توهّج ذهبي بتدرّج شعاعي — بديل خفيف عن filter: blur الكبير (نفس المظهر بلا كلفة رسم) */
+  .glow-gold {
+    background: radial-gradient(closest-side, rgb(242 181 58 / 0.32), rgb(242 181 58 / 0.12) 45%, transparent 100%);
+  }
+  .glow-card {
+    background:
+      radial-gradient(closest-side at 25% 20%, rgb(242 181 58 / 0.22), transparent),
+      radial-gradient(closest-side at 80% 85%, rgb(74 222 128 / 0.14), transparent);
+  }
+
+  /* خط زمني يُرسم عند الظهور */
+  .draw-line { transform: scaleX(0); transform-origin: right; transition: transform 1400ms cubic-bezier(0.16, 1, 0.3, 1) 200ms; }
+  .is-visible .draw-line, .draw-line.is-visible { transform: scaleX(1); }
+}
+
+@keyframes heroRise {
+  from { transform: translate3d(0, 24px, 0); }
+  to   { transform: none; }
+}
+@keyframes heroIn {
+  from { opacity: 0; transform: translate3d(0, 28px, 0); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes kenBurns {
+  from { transform: scale(1.14); }
+  to   { transform: scale(1); }
+}
+@keyframes sunPulse {
+  0%, 100% { opacity: 0.55; transform: scale(1); }
+  50%      { opacity: 0.85; transform: scale(1.12); }
+}
+@keyframes floatY {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-12px); }
+}
+@keyframes scrollDot {
+  0%   { opacity: 0; transform: translateY(-4px); }
+  40%  { opacity: 1; }
+  100% { opacity: 0; transform: translateY(12px); }
+}
+@keyframes flowDash { to { stroke-dashoffset: -14; } }
+@keyframes ringFill { to { stroke-dashoffset: var(--ring-to); } }
+@keyframes barGrow { to { transform: scaleY(1); } }
+@keyframes shine {
+  0%   { transform: translateX(120%); }
+  30%, 100% { transform: translateX(-120%); }
+}
+@keyframes energyFlow {
+  from { transform: translateX(100%); }
+  to   { transform: translateX(-300%); }
+}
+@keyframes marquee {
+  from { transform: translateX(0); }
+  to   { transform: translateX(50%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal, .hero-in { opacity: 1 !important; transform: none !important; }
+  .draw-line { transform: none !important; }
+}
+
+/* أعلى الرئيسية (البطل ظاهر): جذر وشريط تمرير داكنان بدل الأبيض في الوضع الفاتح */
+html.hero-top {
+  background-color: #06170f;
+  scrollbar-color: rgb(255 255 255 / 0.28) #06170f;
+}
+html.hero-top ::-webkit-scrollbar-track { background: #06170f; }
+html.hero-top ::-webkit-scrollbar-thumb { background: rgb(255 255 255 / 0.28); }
+
+/* خلفية بطل الرئيسية الثابتة (index.html) — خلف #root، بارتفاع البطل */
+#home-hero-bg {
+  display: none;
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 100vh;
+  height: 100svh;
+  overflow: hidden;
+  background: #06170f;
+  z-index: 0;
+}
+html.on-home #home-hero-bg { display: block; }
+#home-hero-bg > div { position: absolute; inset: 0; }
+#home-hero-bg img { width: 100%; height: 100%; object-fit: cover; }
+#root { position: relative; z-index: 1; }

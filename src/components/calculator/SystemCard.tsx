@@ -172,7 +172,7 @@ export default function SystemCard({ value, onChange, panelChoices, errors, show
                   <input type="radio" name="chemistry" value={key} checked={active} onChange={() => onChange({ chemistry: key })} className="sr-only" />
                   <span className="block text-sm font-bold text-fg">{c.label}</span>
                   <span className="block text-xs text-fg-muted mt-1 nums">
-                    عمق تفريغ {formatNumber(c.depthOfDischarge * 100, 0)}٪ · كفاءة {formatNumber(c.roundTripEfficiency * 100, 0)}٪ · نحو {formatNumber(c.cycleLife, 0)} دورة
+                    عمق تفريغ {formatNumber(c.depthOfDischarge * 100, 0)}% · كفاءة {formatNumber(c.roundTripEfficiency * 100, 0)}% · نحو {formatNumber(c.cycleLife, 0)} دورة
                   </span>
                 </label>
               )
@@ -189,7 +189,7 @@ export default function SystemCard({ value, onChange, panelChoices, errors, show
             إعدادات متقدمة
           </summary>
           <div className="mt-4 grid gap-5 sm:grid-cols-2">
-            <Field label="منظّم الشحن" hint="MPPT كفاءته نحو ٩٧٪ مقابل ٨٠٪ لـ PWM">
+            <Field label="منظّم الشحن" hint="MPPT كفاءته نحو 97% مقابل 80% لـ PWM">
               <Select value={value.controllerType} onChange={e => onChange({ controllerType: e.target.value as ControllerType })}>
                 <option value="mppt">MPPT</option>
                 <option value="pwm">PWM</option>

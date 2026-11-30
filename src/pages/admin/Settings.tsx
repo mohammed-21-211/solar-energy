@@ -201,7 +201,7 @@ function IdentityTab({
           />
           <ImageField
             label="أيقونة المتصفح"
-            hint="مربّعة، ٣٢×٣٢ أو أكبر."
+            hint="مربّعة، 32×32 أو أكبر."
             value={draft.faviconUrl}
             error={errors.faviconUrl}
             uploading={uploading}
@@ -435,7 +435,7 @@ function ContactTab({
           <Field label="الموقع الإلكتروني" error={errors.website}>
             <Input type="url" dir="ltr" placeholder="https://..." value={draft.website} onChange={e => set('website', e.target.value)} />
           </Field>
-          <Field label="ساعات العمل" hint="مثال: السبت–الخميس ٩ صباحاً – ٥ مساءً.">
+          <Field label="ساعات العمل" hint="مثال: السبت–الخميس 9 صباحاً – 5 مساءً.">
             <Input value={draft.workingHours} onChange={e => set('workingHours', e.target.value)} />
           </Field>
         </div>

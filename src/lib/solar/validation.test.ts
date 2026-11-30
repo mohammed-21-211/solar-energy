@@ -56,7 +56,7 @@ describe('تحقق الجهاز', () => {
   })
 
   it('ساعات أكثر من ٢٤ — الثغرة القديمة', () => {
-    expect(validateLoad(load({ hoursPerDay: 30 })).hoursPerDay).toBe('اليوم ٢٤ ساعة فقط')
+    expect(validateLoad(load({ hoursPerDay: 30 })).hoursPerDay).toBe('اليوم 24 ساعة فقط')
     expect(validateLoad(load({ hoursPerDay: 24 })).hoursPerDay).toBeUndefined()
   })
 

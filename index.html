@@ -8,13 +8,24 @@
     <meta name="description" content="دراسة وتوريد وتركيب منظومات الطاقة الشمسية للمنازل والمزارع والمنشآت في سوريا" />
     <meta name="keywords" content="طاقة شمسية, ألواح شمسية, بطاريات, إنفرتر, سوريا" />
 
-    <!-- خط واحد فقط (Tajawal) لتخفيف التحميل على الاتصالات البطيئة -->
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap"
-      rel="stylesheet"
-    />
+    <!-- الخط (Tajawal) محلي في public/fonts. العربي يُحمَّل مبكراً حتى لا يتغيّر النص بعد ظهوره (CLS) -->
+    <link rel="preload" href="/fonts/tajawal-arabic-800-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/tajawal-arabic-400-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/tajawal-arabic-500-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/tajawal-arabic-700-normal.woff2" as="font" type="font/woff2" crossorigin />
+
+    <!-- الرئيسية فقط: تحميل صورة البطل مبكراً (أكبر عنصر في الشاشة الأولى) -->
+    <script>
+      if (location.pathname === '/') {
+        var l = document.createElement('link');
+        l.rel = 'preload'; l.as = 'image'; l.fetchPriority = 'high';
+        l.setAttribute('imagesrcset', '/hero/hero-768.webp 768w, /hero/hero-1280.webp 1280w, /hero/hero-1920.webp 1920w');
+        l.setAttribute('imagesizes', '100vw');
+        l.href = '/hero/hero-1280.webp';
+        document.head.appendChild(l);
+        document.documentElement.classList.add('on-home');
+      }
+    </script>
 
     <!-- تطبيق الثيم قبل رسم الصفحة لمنع وميض الوضع الفاتح (المفتاح نفسه في src/lib/theme.ts) -->
     <script>
@@ -29,7 +40,20 @@
     <title>شمس سوريا | حلول الطاقة الشمسية</title>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- خلفية بطل الرئيسية في HTML نفسه: تُرسم فوراً قبل JavaScript (أسرع LCP)، ويرسم React المحتوى فوقها.
+         تظهر فقط عند فتح الموقع على الرئيسية (الصنف on-home)؛ التنسيق في src/index.css -->
+    <script>
+      if (location.pathname === '/') {
+        document.currentScript.insertAdjacentHTML('afterend', '<div id="home-hero-bg" aria-hidden="true"><div class="hero-parallax"><img src="/hero/hero-1280.webp" srcset="/hero/hero-768.webp 768w, /hero/hero-1280.webp 1280w, /hero/hero-1920.webp 1920w" sizes="100vw" alt="" fetchpriority="high" class="ken-burns"></div></div>');
+      }
+    </script>
+    <div id="root">
+      <!-- نص بطل الرئيسية مرسوم مسبقاً (نصوص DEFAULT_COMPANY في src/config/company.ts — اختبار site.test يتحقق من تطابقها).
+           يظهر فوراً قبل JavaScript (LCP)، ويستبدله React بنسخته عند التحميل دون حركة دخول. -->
+      <script>
+        if (location.pathname === '/') document.currentScript.insertAdjacentHTML('beforebegin', '<section id="home-shell" class="relative isolate min-h-screen flex items-center overflow-hidden text-white" style="min-height:100svh"><div class="absolute inset-0 -z-20 bg-gradient-to-l from-[#06170f]/95 via-[#06170f]/70 to-[#06170f]/20"></div><div class="absolute inset-0 -z-20 bg-[#06170f]/45 lg:hidden"></div><div class="absolute inset-x-0 bottom-0 h-48 -z-20 bg-gradient-to-t from-[#06170f] to-transparent"></div><div class="site-container w-full pt-32 pb-28 lg:pt-36 grid gap-12 lg:grid-cols-12 lg:items-center"><div class="lg:col-span-7"><p class="inline-flex items-center gap-2 rounded-full glass-dark px-4 py-1.5 text-sm font-medium text-white/90"><span class="relative flex w-2.5 h-2.5"><span class="relative w-2.5 h-2.5 rounded-full bg-[#F2B53A]"></span></span>حلول الطاقة الشمسية</p><h1 class="mt-6 text-[2.35rem] leading-[1.45] sm:text-6xl sm:leading-[1.4] xl:text-7xl xl:leading-[1.35] font-extrabold text-white">كهرباء مستقرة لمنزلك ومنشأتك من <span class="text-sun-gradient">طاقة الشمس</span></h1><p class="mt-6 text-lg sm:text-xl text-white/75 leading-relaxed max-w-2xl">نحسب احتياجك الفعلي، ونورّد الألواح والبطاريات والإنفرترات المناسبة، ونركّب المنظومة ونتابع صيانتها.</p><div class="mt-9 flex flex-col sm:flex-row gap-3"><a href="/calculator" class="inline-flex items-center justify-center gap-2 h-14 px-8 rounded-lg border border-[#F2B53A] bg-gradient-to-l from-[#F2B53A] to-[#D9951A] text-lg font-bold text-white [text-shadow:0_1px_2px_rgb(0_0_0/0.3)]">احسب منظومتك</a><a href="/shop" class="glass-dark inline-flex items-center justify-center gap-2 h-14 px-8 rounded-lg font-bold text-white">تصفّح المنتجات</a></div><ul class="mt-10 flex flex-wrap gap-x-6 gap-y-3"><li class="flex items-center gap-2 text-sm text-white/80"><span class="w-5 h-5"></span>معدات أصلية بضمان</li><li class="flex items-center gap-2 text-sm text-white/80"><span class="w-5 h-5"></span>تركيب بفريق مختص</li><li class="flex items-center gap-2 text-sm text-white/80"><span class="w-5 h-5"></span>متابعة بعد التركيب</li></ul></div></div></section>');
+      </script>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

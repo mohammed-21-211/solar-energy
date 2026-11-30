@@ -161,7 +161,7 @@ describe('المنتجات', () => {
   it('تنبيه المخزون في الجدول حسب الحد الأدنى لكل منتج', () => {
     wrap(<AdminProducts />)
     expect(table().getByText('نفد')).toBeInTheDocument()            // بطارية: 0
-    expect(table().getByRole('button', { name: 'حركة مخزون لـ إنفرتر هجين' })).toHaveTextContent('٣') // 3 ≤ 5
+    expect(table().getByRole('button', { name: 'حركة مخزون لـ إنفرتر هجين' })).toHaveTextContent('3') // 3 ≤ 5
   })
 
   it('فلتر الفئة من فئات الكتالوج', () => {

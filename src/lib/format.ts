@@ -2,8 +2,8 @@
 // تنسيق الأرقام والعملات والتواريخ — مصدر واحد لكل التطبيق
 // لا تستخدم toLocaleString مباشرة في المكوّنات؛ استخدم هذه الدوال.
 //
-// نظام الأرقام (هندية ١٢٣ أو عربية غربية 123) سيصبح إعداداً للشركة
-// في المرحلة 10؛ حالياً يُضبط من FORMAT_DEFAULTS.
+// كل الأرقام في الموقع ولوحة التحكم والـ PDF تُعرض بالأرقام الإنجليزية (123)
+// بقرار من صاحب المشروع (2026-11-30). الإدخال ما زال يقبل الأرقام الهندية (١٢٣).
 // ======================================================
 
 export type NumberingSystem = 'arab' | 'latn'
@@ -13,8 +13,7 @@ export interface FormatOptions {
 }
 
 export const FORMAT_DEFAULTS: Required<FormatOptions> = {
-  // يطابق ما كان يعرضه المتجر سابقاً (ar-SY / ar-SA ⇒ أرقام هندية)
-  numbering: 'arab',
+  numbering: 'latn',
 }
 
 const BASE_LOCALE = 'ar-SY'
@@ -55,7 +54,7 @@ export function formatUnit(value: number | null | undefined, unit: string, maxFr
   return `${formatNumber(value, maxFractionDigits, opts)} ${unit}`
 }
 
-/** نسبة مئوية؛ المدخل كسر عشري (0.8 ⇒ ٨٠٪). */
+/** نسبة مئوية؛ المدخل كسر عشري (0.8 ⇒ 80%). */
 export function formatPercent(fraction: number | null | undefined, maxFractionDigits = 0, opts?: FormatOptions): string {
   if (!isFiniteNumber(fraction)) return '—'
   return numberFormatter(locale(opts), { style: 'percent', maximumFractionDigits: maxFractionDigits }).format(fraction)
@@ -86,7 +85,7 @@ function toDate(value: string | number | Date | null | undefined): Date | null {
   return Number.isNaN(d.getTime()) ? null : d
 }
 
-/** تاريخ فقط: ٢٨ تشرين الثاني ٢٠٢٦ */
+/** تاريخ فقط: 28 تشرين الثاني 2026 */
 export function formatDate(value: string | number | Date | null | undefined, opts?: FormatOptions): string {
   const d = toDate(value)
   if (!d) return '—'
