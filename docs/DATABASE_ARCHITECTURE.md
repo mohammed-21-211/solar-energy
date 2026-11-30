@@ -351,12 +351,12 @@ select version, name from supabase_migrations.schema_migrations order by version
 ## 7. خطة النقل إلى مشروع المشتري (لن تُنفَّذ الآن)
 
 ما سيُجهَّز خلال المراحل القادمة:
-1. ترحيل `bootstrap` يُنشئ الجداول المشتركة الدنيا (`organizations`, `profiles`, `organization_members` + trigger إنشاء profile) — **يُشغَّل فقط على مشروع جديد مستقل، ولا يُشغَّل على القاعدة المشتركة أبداً**.
+1. ✅ (أُنجز في المرحلة 12: `supabase/bootstrap/01_standalone_shared_tables.sql` و`02_first_company.sql`، مختبر بـ `install.mjs`) ترحيل `bootstrap` يُنشئ الجداول المشتركة الدنيا (`organizations`, `profiles`, `organization_members` + trigger إنشاء profile) — **يُشغَّل فقط على مشروع جديد مستقل، ولا يُشغَّل على القاعدة المشتركة أبداً**.
 2. كل ترحيلات `solar_energy_syria` بالترتيب.
 3. سكربت إنشاء Buckets وسياساتها.
 4. بيانات تجريبية في `supabase/seed/` منفصلة تماماً عن الترحيلات.
 5. دليل التثبيت، المتغيرات، النسخ الاحتياطي والاستعادة.
-6. اختبار تثبيت نظيف على `supabase start` محلياً قبل التسليم.
+6. اختبار تثبيت نظيف: ✅ محاكاة محلية (PGlite) في المرحلة 12؛ ⬜ على `supabase start` أو مشروع فعلي لم يُجرَ بعد.
 
 ## 8. سجل التطبيق على القاعدة المشتركة
 

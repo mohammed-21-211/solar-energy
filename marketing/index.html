@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shams Pro — نظام إدارة شركات الطاقة الشمسية</title>
+<meta name="description" content="متجر وحاسبة منظومات ولوحة إدارة متكاملة لشركات الطاقة الشمسية: العملاء، عروض الأسعار PDF، المبيعات بالليرة والدولار، المخزون، المشاريع، الصيانة، والتقارير.">
+<style>
+  :root {
+    --bg: #f7f7f4; --surface: #ffffff; --fg: #16201b; --muted: #5b6660; --border: #e4e4de;
+    --primary: #1e5b45; --primary-dark: #123a2b; --on-primary: #ffffff;
+    --accent: #e09f1f; --accent-soft: #fdf6e6; --primary-soft: #eef6f1;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1713; --surface: #16211b; --fg: #eef1ee; --muted: #a3b0a8; --border: #26342c;
+      --primary: #3f8f6a; --primary-dark: #0d2a20; --on-primary: #07140e;
+      --accent: #f2b53a; --accent-soft: #2a2412; --primary-soft: #14251d;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg); line-height: 1.75;
+    font-family: Tajawal, "Segoe UI", "Noto Naskh Arabic", "Geeza Pro", Tahoma, sans-serif;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
+  a { color: inherit; }
+  header.top { padding: 20px 0; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.25rem; }
+  .brand svg { width: 32px; height: 32px; }
+
+  .hero { padding: 56px 0 72px; text-align: center; }
+  .eyebrow { display: inline-block; padding: 4px 14px; border-radius: 999px; background: var(--accent-soft); color: var(--accent);
+    font-size: .9rem; font-weight: 600; border: 1px solid var(--border); }
+  h1 { font-size: clamp(1.9rem, 5vw, 3.2rem); line-height: 1.3; margin: 18px auto 14px; max-width: 18em; }
+  h1 em { font-style: normal; color: var(--primary); }
+  .lead { font-size: 1.15rem; color: var(--muted); max-width: 40em; margin: 0 auto 28px; }
+  .cta { display: inline-block; padding: 13px 30px; border-radius: 12px; background: var(--primary); color: var(--on-primary);
+    font-weight: 700; text-decoration: none; }
+  .cta:hover { filter: brightness(1.08); }
+  .cta[hidden] { display: none; }
+  .ghost { display: inline-block; padding: 12px 24px; margin-inline-start: 10px; border-radius: 12px; border: 1px solid var(--border);
+    background: var(--surface); text-decoration: none; font-weight: 600; }
+
+  section { padding: 48px 0; }
+  h2 { font-size: clamp(1.5rem, 3.5vw, 2.1rem); margin: 0 0 8px; }
+  .sub { color: var(--muted); margin: 0 0 28px; max-width: 42em; }
+  .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 22px; }
+  .card h3 { margin: 0 0 6px; font-size: 1.1rem; }
+  .card p { margin: 0; color: var(--muted); font-size: .98rem; }
+  .ico { width: 40px; height: 40px; border-radius: 10px; background: var(--primary-soft); color: var(--primary);
+    display: grid; place-items: center; font-size: 1.25rem; margin-bottom: 12px; }
+
+  .band { background: var(--primary-dark); color: #eaf3ee; border-radius: 24px; padding: 40px 28px; }
+  .band h2, .band h3 { color: #fff; }
+  .band .sub { color: #b9ccc2; }
+  .band .card { background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.14); }
+  .band .card p { color: #c5d6cd; }
+  .band .ico { background: rgba(255,255,255,.12); color: #f5c561; }
+
+  .flow { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); counter-reset: s; padding: 0; list-style: none; margin: 0; }
+  .flow li { counter-increment: s; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; font-weight: 600; }
+  .flow li::before { content: counter(s, arabic-indic); display: block; color: var(--accent); font-size: 1.4rem; font-weight: 800; }
+  .flow small { display: block; font-weight: 400; color: var(--muted); }
+
+  table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; }
+  th, td { padding: 12px 14px; text-align: right; border-bottom: 1px solid var(--border); font-size: .95rem; vertical-align: top; }
+  th { background: var(--primary-soft); }
+  tr:last-child td { border-bottom: 0; }
+  .scroll { overflow-x: auto; }
+
+  .honest { background: var(--accent-soft); border: 1px solid var(--border); border-radius: 16px; padding: 22px; }
+  .honest ul { margin: 8px 0 0; padding-inline-start: 22px; color: var(--muted); }
+
+  footer { padding: 40px 0 56px; color: var(--muted); font-size: .92rem; text-align: center; border-top: 1px solid var(--border); margin-top: 48px; }
+  @media (max-width: 560px) { .ghost { margin: 10px 0 0; } .band { padding: 28px 18px; border-radius: 18px; } }
+</style>
+</head>
+<body>
+
+<header class="top"><div class="wrap">
+  <div class="brand">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="7" fill="#e09f1f"/><g stroke="#e09f1f" stroke-width="2.4" stroke-linecap="round"><path d="M16 2v4M16 26v4M2 16h4M26 16h4M6.1 6.1l2.8 2.8M23.1 23.1l2.8 2.8M25.9 6.1l-2.8 2.8M8.9 23.1l-2.8 2.8"/></g></svg>
+    Shams Pro
+  </div>
+</div></header>
+
+<main>
+<section class="hero"><div class="wrap">
+  <span class="eyebrow">للشركات السورية العاملة في الطاقة الشمسية</span>
+  <h1>من أول استفسار إلى <em>آخر زيارة صيانة</em> — في نظام واحد</h1>
+  <p class="lead">متجر إلكتروني عام، وحاسبة تصميم منظومات بمعادلات موثّقة، ولوحة إدارة عربية تدير العملاء وعروض الأسعار والمبيعات بالليرة والدولار والمخزون والتركيب والضمان والصيانة.</p>
+  <a class="cta" id="cta" href="#" hidden>اطلب عرضاً توضيحياً</a>
+  <a class="ghost" href="#features">استعرض الإمكانات</a>
+</div></section>
+
+<section id="flow"><div class="wrap">
+  <h2>دورة عمل شركتك كما تجري فعلاً</h2>
+  <p class="sub">كل مرحلة تغذّي التي بعدها: لا إعادة إدخال، ولا ملفات متفرقة.</p>
+  <ol class="flow">
+    <li>عميل محتمل<small>مراحل بيع ومتابعات</small></li>
+    <li>عرض سعر PDF<small>عربي، بالليرة أو الدولار</small></li>
+    <li>أمر بيع ودفعات<small>خصم المخزون تلقائياً</small></li>
+    <li>مشروع تركيب<small>مراحل ومهام وتكاليف</small></li>
+    <li>ضمان وصيانة<small>تذاكر وفنيون</small></li>
+  </ol>
+</div></section>
+
+<section id="features"><div class="wrap">
+  <h2>ما يعمل اليوم</h2>
+  <p class="sub">كل ما هنا مبنيّ ومختبَر. الحالة الدقيقة لكل وحدة في وثيقة حالة الميزات المرفقة بالتسليم.</p>
+  <div class="grid">
+    <div class="card"><div class="ico">🧮</div><h3>حاسبة المنظومات</h3><p>أنظمة منفصلة ومرتبطة بالشبكة وهجينة، كيمياء البطاريات، تيار إقلاع الأجهزة، ساعات الشمس لكل محافظة، وعرض المعادلات والمراجع. وتقترح منتجات من كتالوجك.</p></div>
+    <div class="card"><div class="ico">🛒</div><h3>متجر وسلة طلب</h3><p>كتالوج بفئات وعلامات تهيّئها أنت. السعر والمجموع يحسبهما الخادم لا المتصفح، فلا تلاعب بالأسعار.</p></div>
+    <div class="card"><div class="ico">📄</div><h3>عروض أسعار PDF عربية</h3><p>ترقيم تلقائي، خصم وضريبة، سعر صرف مثبَّت وقت الإصدار، حالات من المسودة إلى القبول، وملف PDF عربي حقيقي.</p></div>
+    <div class="card"><div class="ico">💳</div><h3>مبيعات ومدفوعات</h3><p>ثلاث قنوات بيع، دفعات جزئية بالليرة والدولار، منع الدفع الزائد، وإلغاء الدفعة بسبب مسجَّل بدل حذفها.</p></div>
+    <div class="card"><div class="ico">📦</div><h3>مخزون موثوق</h3><p>كل تغيير حركة مسجّلة لا تُعدَّل، ولا رصيد سالب، وتنبيهات نقص بحدّ أدنى لكل منتج، وموردون وأسعار شراء.</p></div>
+    <div class="card"><div class="ico">🏗️</div><h3>مشاريع التركيب</h3><p>مراحل بنسب تقدّم، فريق لكل مشروع، مهام لا تُسند لغير أعضائه، وميزانية وتكاليف وربح إجمالي لكل عملة.</p></div>
+    <div class="card"><div class="ico">🛠️</div><h3>ضمانات وصيانة</h3><p>مدّة الضمان ونهايته محسوبة، تنبيه قبل الانتهاء، تذاكر بإسناد لفنيين، وتغطية الضمان تُثبَّت لحظة فتح التذكرة.</p></div>
+    <div class="card"><div class="ico">📊</div><h3>تحليلات وتقارير</h3><p>أربعة تقارير بفترة تختارها ومقارنة بالسابقة، وتصدير CSV وPDF. من بيانات شركتك الفعلية، والعملات منفصلة.</p></div>
+    <div class="card"><div class="ico">🔐</div><h3>أدوار وسجل تدقيق</h3><p>مالك وخمسة أدوار موظفين. التكلفة والربح محجوبان عن غير المخوَّلين، وسجل إلحاقي يوثّق من غيّر ماذا ومتى.</p></div>
+  </div>
+</div></section>
+
+<section><div class="wrap"><div class="band">
+  <h2>الأمان ليس إضافة أخيرة</h2>
+  <p class="sub">الصلاحيات تُفرض في قاعدة البيانات نفسها، فلا تتجاوزها واجهة معدَّلة ولا طلب مباشر.</p>
+  <div class="grid">
+    <div class="card"><div class="ico">🛡️</div><h3>RLS على كل جدول</h3><p>تدقيق آلي يفشل إن وُجد جدول بلا سياسات أو دالة مكشوفة للزائر.</p></div>
+    <div class="card"><div class="ico">🧪</div><h3>اختبارات حقيقية</h3><p>مئات من اختبارات الواجهة وأكثر من 700 فحص لقاعدة البيانات: الأدوار، العزل بين المؤسسات، خصوصية التكلفة.</p></div>
+    <div class="card"><div class="ico">♻️</div><h3>استعادة مُثبَتة</h3><p>اختُبرت استعادة البيانات صفاً بصف في قاعدة جديدة، وكل ترحيل له تراجع مختبر.</p></div>
+    <div class="card"><div class="ico">🔑</div><h3>قاعدتك أنت</h3><p>تثبيت نظيف على مشروع Supabase خاص بك، وبياناتك لديك بالكامل.</p></div>
+  </div>
+</div></div></section>
+
+<section><div class="wrap">
+  <h2>الصلاحيات بنظرة</h2>
+  <p class="sub">مختصر المصفوفة المطبَّقة في القاعدة («تعديل» = قراءة وكتابة).</p>
+  <div class="scroll"><table>
+    <thead><tr><th>القسم</th><th>مدير تشغيل</th><th>مبيعات</th><th>محاسب</th><th>فني</th><th>مشاهد</th></tr></thead>
+    <tbody>
+      <tr><td>العملاء وعروض الأسعار والطلبات</td><td>تعديل</td><td>تعديل</td><td>قراءة</td><td>—</td><td>قراءة</td></tr>
+      <tr><td>التكلفة والربح</td><td>تعديل</td><td>—</td><td>تعديل</td><td>—</td><td>—</td></tr>
+      <tr><td>المدفوعات والمصاريف</td><td>تعديل</td><td>—</td><td>تعديل</td><td>—</td><td>—</td></tr>
+      <tr><td>المشاريع</td><td>تعديل</td><td>قراءة</td><td>—</td><td>قراءة</td><td>قراءة</td></tr>
+      <tr><td>الصيانة والضمانات</td><td>تعديل</td><td>قراءة</td><td>—</td><td>تعديل</td><td>قراءة</td></tr>
+    </tbody>
+  </table></div>
+  <p class="sub" style="margin-top:12px">المالك/المدير يملك كل شيء، وحده يدخل الإعدادات والموظفين وسجل التدقيق.</p>
+</div></section>
+
+<section><div class="wrap"><div class="honest">
+  <h2 style="font-size:1.3rem">بصراحة: ما ليس فيه</h2>
+  <p class="sub" style="margin-bottom:0">نفضّل أن تعرف الحدود قبل الشراء لا بعده.</p>
+  <ul>
+    <li>ليس نظاماً محاسبياً قانونياً (لا قيود يومية ولا ميزان مراجعة).</li>
+    <li>عملتان فقط: الليرة السورية والدولار.</li>
+    <li>لا مرتجعات بعد التسليم، ولا فاتورة PDF لأمر البيع، ولا أوامر شراء للموردين.</li>
+    <li>لا إرسال بريد أو رسائل من النظام: يُنزَّل PDF ويُرسَل يدوياً.</li>
+    <li>الواجهة بالعربية فقط. الدخول بالبريد وكلمة المرور.</li>
+  </ul>
+</div></div></section>
+</main>
+
+<footer><div class="wrap">Shams Pro — الطاقة الشمسية للجميع ☀️</div></footer>
+
+<script>
+  // رابط التواصل: عبّئه قبل النشر (mailto: أو واتساب أو نموذج). فارغ = يبقى الزر مخفياً، فلا رابط وهمي.
+  var CONTACT_URL = ''
+  var cta = document.getElementById('cta')
+  if (CONTACT_URL) { cta.href = CONTACT_URL; cta.hidden = false }
+</script>
+</body>
+</html>
