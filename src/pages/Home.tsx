@@ -77,7 +77,7 @@ const MARQUEE = [
 const STATIC_HERO_ID = 'home-hero-bg'
 const HERO_IMG = {
   src: '/hero/hero-1280.webp',
-  srcSet: '/hero/hero-768.webp 768w, /hero/hero-1280.webp 1280w, /hero/hero-1920.webp 1920w',
+  srcSet: '/hero/hero-768.webp 768w, /hero/hero-1280.webp 1280w, /hero/hero-1440.webp 1440w, /hero/hero-1920.webp 1920w',
 }
 
 // ثابتة في الوضعين: خلفيات داكنة فوق الصور
