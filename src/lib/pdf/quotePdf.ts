@@ -107,6 +107,16 @@ function clean(text: string): string {
   return text.replace(/[\u{10000}-\u{10FFFF}]/gu, '').replace(/[\u0000-\u0009\u000b-\u001f]/g, '')
 }
 
+/**
+ * يعزل الأرقام المركّبة (هاتف «+963 945 285 465»، تاريخ ISO، رقم مستند «Q-2026-0007») كمقاطع LTR داخل النص العربي (LRI…PDI).
+ * بدون ذلك تأخذ المسافات بين مجموعات الرقم اتجاه الفقرة RTL فتنعكس المجموعات.
+ * علامات العزل ليست في أي من الخطين فتُتخطّى عند الرسم (Painter.layout) ولا تظهر في الملف.
+ */
+export function isolateNumbers(text: string): string {
+  // البادئة اللاتينية (Q- و S- و EXP-) تدخل في المقطع نفسه، وإلا انفصلت عن رقمها وانعكس ترتيبهما (2026-0007-Q)
+  return text.replace(/(?:[A-Za-z]+-)?\+?\d[\d ()-]{4,}\d/g, m => `\u2066${m}\u2069`)
+}
+
 export class Painter {
   constructor(private regular: Faces, private bold: Faces) {}
 
@@ -118,11 +128,13 @@ export class Painter {
   }
 
   /** قطع السطر بصرياً (من اليسار إلى اليمين) مع خطها وعرضها */
-  layout(raw: string, size: number, isBold = false): { pieces: Piece[]; width: number } {
-    const text = clean(raw)
+  layout(raw: string, size: number, isBold = false, ltr = false): { pieces: Piece[]; width: number } {
+    const text = isolateNumbers(clean(raw))
     if (!text) return { pieces: [], width: 0 }
     const faces = isBold ? this.bold : this.regular
-    const { levels } = bidi.getEmbeddingLevels(text, 'rtl')
+    // ltr: للأرقام والبريد ورقم العرض. بالاتجاه الأساسي RTL تنعكس مجموعات رقم الهاتف
+    // («+963 945 285 465» ⇒ «465 285 945 963+») لأن المسافات بين الأرقام تأخذ اتجاه الفقرة.
+    const { levels } = bidi.getEmbeddingLevels(text, ltr ? 'ltr' : 'rtl')
 
     // 1) مقاطع بمستوى اتجاه واحد (بالترتيب المنطقي)
     const runs: { level: number; text: string }[] = []
@@ -178,16 +190,16 @@ export class Painter {
     return { pieces, width: pieces.reduce((a, p) => a + p.width, 0) }
   }
 
-  width(text: string, size: number, isBold = false): number {
-    return this.layout(text, size, isBold).width
+  width(text: string, size: number, isBold = false, ltr = false): number {
+    return this.layout(text, size, isBold, ltr).width
   }
 
   /**
    * يرسم سطراً؛ x نقطة التثبيت بحسب المحاذاة (right = حافة النص اليمنى).
    * مع rotate (درجات) تكون (x, y) مركز النص، ويُرسم مائلاً حول ذلك المركز.
    */
-  draw(page: PDFPage, text: string, o: { x: number; y: number; size: number; bold?: boolean; color?: RGB; align?: 'right' | 'left' | 'center'; rotate?: number }) {
-    const { pieces, width } = this.layout(text, o.size, o.bold)
+  draw(page: PDFPage, text: string, o: { x: number; y: number; size: number; bold?: boolean; color?: RGB; align?: 'right' | 'left' | 'center'; rotate?: number; ltr?: boolean }) {
+    const { pieces, width } = this.layout(text, o.size, o.bold, o.ltr)
     if (pieces.length === 0) return
 
     if (o.rotate) {
@@ -214,20 +226,20 @@ export class Painter {
   }
 
   /** التفاف منطقي بحسب العرض، يحترم الأسطر الجديدة والكلمات الطويلة */
-  wrap(text: string, size: number, maxWidth: number, isBold = false): string[] {
+  wrap(text: string, size: number, maxWidth: number, isBold = false, ltr = false): string[] {
     const lines: string[] = []
     for (const paragraph of text.split('\n')) {
       if (paragraph.trim() === '') { lines.push(''); continue }
       let line = ''
       for (const word of paragraph.split(/ +/)) {
         const candidate = line ? `${line} ${word}` : word
-        if (this.width(candidate, size, isBold) <= maxWidth) { line = candidate; continue }
+        if (this.width(candidate, size, isBold, ltr) <= maxWidth) { line = candidate; continue }
         if (line) { lines.push(line); line = '' }
-        if (this.width(word, size, isBold) <= maxWidth) { line = word; continue }
+        if (this.width(word, size, isBold, ltr) <= maxWidth) { line = word; continue }
         // كلمة أطول من السطر: تقطيع بالمحارف
         let chunk = ''
         for (const ch of word) {
-          if (this.width(chunk + ch, size, isBold) > maxWidth && chunk) { lines.push(chunk); chunk = '' }
+          if (this.width(chunk + ch, size, isBold, ltr) > maxWidth && chunk) { lines.push(chunk); chunk = '' }
           chunk += ch
         }
         line = chunk
@@ -337,7 +349,7 @@ export async function generateQuotePdf(input: QuotePdfInput, options: QuotePdfOp
   const boxW = (CONTENT_W - boxGap) / 2
   const labelW = 58
   const drawBox = (right: number, box: { heading: string; lines: { label: string; value: string; ltr?: boolean }[] }) => {
-    const rows = box.lines.map(l => ({ l, wrapped: painter.wrap(l.value, 10, boxW - labelW - 26) }))
+    const rows = box.lines.map(l => ({ l, wrapped: painter.wrap(l.value, 10, boxW - labelW - 26, false, l.ltr) }))
     const bodyH = rows.reduce((a, r) => a + Math.max(1, r.wrapped.length) * 14, 0)
     const h = 30 + bodyH + 6
     page.drawRectangle({ x: right - boxW, y: y - h, width: boxW, height: h, color: PANEL })
@@ -346,7 +358,7 @@ export async function generateQuotePdf(input: QuotePdfInput, options: QuotePdfOp
     let ry = y - 36
     for (const { l, wrapped } of rows) {
       painter.draw(page, l.label, { x: right - 14, y: ry, size: 9, color: MUTED })
-      wrapped.forEach((line, i) => painter.draw(page, line, { x: right - 14 - labelW, y: ry - i * 14, size: 10, bold: false }))
+      wrapped.forEach((line, i) => painter.draw(page, line, { x: right - 14 - labelW, y: ry - i * 14, size: 10, bold: false, ltr: l.ltr }))
       ry -= Math.max(1, wrapped.length) * 14
     }
     return h

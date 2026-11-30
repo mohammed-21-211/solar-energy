@@ -6,7 +6,8 @@ import { PDFDict, PDFDocument, PDFName } from 'pdf-lib'
 import { DEFAULT_COMPANY } from '../../config/company'
 import type { Quote, QuoteItem } from '../../types'
 import { buildQuoteContent, pdfText, quotePdfFileName } from './quoteContent'
-import { generateQuotePdf, type PdfFonts } from './quotePdf'
+import fontkit from '@pdf-lib/fontkit'
+import { face, generateQuotePdf, isolateNumbers, Painter, type PdfFonts } from './quotePdf'
 
 const dir = join(process.cwd(), 'node_modules/@fontsource/tajawal/files')
 const read = (f: string) => new Uint8Array(readFileSync(join(dir, f)))
@@ -154,5 +155,45 @@ describe('ملف PDF', () => {
     expect(new TextDecoder().decode(withLogo.slice(0, 5))).toBe('%PDF-')
     expect(new TextDecoder().decode(bad.slice(0, 5))).toBe('%PDF-')
     expect(withLogo.length).toBeGreaterThan(bad.length)
+  })
+})
+
+describe('اتجاه الأرقام في ملف PDF', () => {
+  // يبني Painter حقيقياً بالخطوط المضمَّنة ثم يقرأ ترتيب القطع المرسومة من اليسار لليمين
+  const makePainter = async () => {
+    const doc = await PDFDocument.create()
+    doc.registerFontkit(fontkit)
+    const embed = (b: Uint8Array) => doc.embedFont(b, { subset: true })
+    const [ra, rl, ba, bl] = await Promise.all([embed(fonts.regular.arabic), embed(fonts.regular.latin), embed(fonts.bold.arabic), embed(fonts.bold.latin)])
+    return new Painter({ arabic: face(ra), latin: face(rl) }, { arabic: face(ba), latin: face(bl) })
+  }
+  const visual = (p: Painter, text: string, ltr = false) => p.layout(text, 10, false, ltr).pieces.map(x => x.text).join('')
+
+  it('رقم الهاتف بمجموعات يُرسم بترتيبه الصحيح لا معكوساً (حقل ltr)', async () => {
+    const p = await makePainter()
+    expect(visual(p, '+963 945 285 465', true)).toBe('+963 945 285 465')
+    expect(visual(p, 'info@amal.example', true)).toBe('info@amal.example')
+  })
+
+  it('الهاتف داخل جملة عربية (ترويسة/تذييل) يبقى بترتيبه الصحيح', async () => {
+    const p = await makePainter()
+    const line = visual(p, 'هاتف: +963 945 285 465')
+    expect(line).toContain('+963 945 285 465')
+    expect(line).not.toContain('465 285 945')
+  })
+
+  it('رقم المستند بحرفه وأرقامه يبقى كما هو (Q-2026-0007 لا يصير 2026-0007-Q)', async () => {
+    const p = await makePainter()
+    for (const n of ['Q-2026-0007', 'S-2026-0028', 'T-2026-0004', 'EXP-2611-047']) expect(visual(p, n)).toBe(n)
+    expect(visual(p, 'عرض سعر Q-2026-0007')).toContain('Q-2026-0007')
+  })
+
+  it('isolateNumbers يعزل الهواتف والتواريخ ولا يمس المبالغ والأرقام المفردة', () => {
+    expect(isolateNumbers('+963 945 285 465')).toBe('\u2066+963 945 285 465\u2069')
+    expect(isolateNumbers('2026-11-30')).toBe('\u20662026-11-30\u2069')
+    expect(isolateNumbers('Q-2026-0007')).toBe('\u2066Q-2026-0007\u2069')
+    expect(isolateNumbers('1,234,567.89')).toBe('1,234,567.89')
+    expect(isolateNumbers('30 تشرين الثاني 2026')).toBe('30 تشرين الثاني 2026')
+    expect(isolateNumbers('18 قطعة')).toBe('18 قطعة')
   })
 })
