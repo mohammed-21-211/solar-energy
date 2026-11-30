@@ -40,7 +40,7 @@ export function validateRate(form: RateForm, todayIso: string): RateErrors {
   const n = parseDecimal(form.syp_per_usd)
   if (!Number.isFinite(n) || n <= 0) e.syp_per_usd = 'أدخل سعراً أكبر من صفر'
   else if (n > MAX_RATE) e.syp_per_usd = 'السعر كبير جداً'
-  if (form.note.length > 200) e.note = 'الملاحظة أطول من ٢٠٠ حرف'
+  if (form.note.length > 200) e.note = 'الملاحظة أطول من 200 حرف'
   return e
 }
 

@@ -21,3 +21,10 @@ supabase/.branches/
 
 # OS
 .DS_Store
+
+# تقارير Lighthouse المحلية
+*.report.html
+*.report.json
+
+# ملف بيانات العرض المولَّد يحتوي معرّفات مؤسسة ومستخدم حقيقية — يُولَّد محلياً (supabase/demo/README.md)
+supabase/demo/demo_seed.sql

@@ -78,7 +78,7 @@ export default function AdminProducts() {
 
   const handleFile = (file: File) => {
     if (!file.type.startsWith('image/')) { toast.error('يرجى اختيار ملف صورة'); return }
-    if (file.size > MAX_IMAGE_BYTES) { toast.error('حجم الصورة يجب ألا يتجاوز ٢ ميغابايت'); return }
+    if (file.size > MAX_IMAGE_BYTES) { toast.error('حجم الصورة يجب ألا يتجاوز 2 ميغابايت'); return }
     const reader = new FileReader()
     reader.onload = () => set('image_url', String(reader.result))
     reader.onerror = () => toast.error('تعذّر قراءة الصورة')
@@ -314,7 +314,7 @@ export default function AdminProducts() {
             <Input type="number" min={0} inputMode="numeric" value={form.price} onChange={e => set('price', e.target.value)} />
           </Field>
 
-          <Field label="الوصف" required error={errors.description} hint="١٠ أحرف على الأقل — يظهر في صفحة المنتج." className="sm:col-span-2">
+          <Field label="الوصف" required error={errors.description} hint="10 أحرف على الأقل — يظهر في صفحة المنتج." className="sm:col-span-2">
             <Textarea value={form.description} onChange={e => set('description', e.target.value)} />
           </Field>
 
@@ -486,7 +486,7 @@ export default function AdminProducts() {
                 />
               </Field>
             ) : (
-              <Field label="ملف الصورة" hint="حتى ٢ ميغابايت." error={errors.image_url}>
+              <Field label="ملف الصورة" hint="حتى 2 ميغابايت." error={errors.image_url}>
                 <input
                   type="file"
                   accept="image/*"

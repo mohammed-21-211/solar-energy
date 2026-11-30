@@ -6,13 +6,15 @@ import { CartProvider } from './context/CartContext'
 import { ThemeProvider } from './context/ThemeContext'
 import { CompanyProvider } from './context/CompanyContext'
 import Layout from './components/Layout'
+// الرئيسية صفحة الهبوط: ضمن الحزمة الأساسية لتُرسم مباشرة بلا طلب شبكة إضافي (أسرع LCP)
+import Home from './pages/Home'
 import ProtectedRoute from './components/ProtectedRoute'
 import Loader from './components/Loader'
 import RequireAccess from './components/RequireAccess'
 import { SECTION_ACCESS, type AdminSection } from './lib/adminAccess'
 
 // --- الصفحات — تُحمَّل عند الطلب (Code splitting) لتسريع التحميل الأول ---
-const Home              = lazy(() => import('./pages/Home'))
+
 const Shop              = lazy(() => import('./pages/Shop'))
 const ProductDetail     = lazy(() => import('./pages/ProductDetail'))
 const Contact           = lazy(() => import('./pages/Contact'))

@@ -8,8 +8,8 @@ const clean = (s: string) => s.replace(/[‎‏؜]/g, '').trim()
 const latn = { numbering: 'latn' as const }
 
 describe('formatNumber', () => {
-  it('يضيف فواصل الآلاف بالأرقام الهندية افتراضياً', () => {
-    expect(clean(formatNumber(1250000))).toBe('١٬٢٥٠٬٠٠٠')
+  it('يضيف فواصل الآلاف بالأرقام الإنجليزية افتراضياً', () => {
+    expect(clean(formatNumber(1250000))).toBe('1,250,000')
   })
 
   it('يدعم الأرقام اللاتينية', () => {

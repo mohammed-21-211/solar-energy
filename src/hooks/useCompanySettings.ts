@@ -106,7 +106,7 @@ export function useSaveCompanySettings() {
       return { url: null, error: 'يُرجى اختيار ملف صورة' }
     }
     if (file.size > MAX_BRANDING_BYTES) {
-      return { url: null, error: 'حجم الملف يجب ألا يتجاوز ١ ميغابايت' }
+      return { url: null, error: 'حجم الملف يجب ألا يتجاوز 1 ميغابايت' }
     }
 
     setIsUploading(true)

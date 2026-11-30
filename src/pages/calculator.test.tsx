@@ -66,7 +66,7 @@ describe('صفحة الحاسبة — الإدخال', () => {
     wrap(<Calculator />)
     // ثلاجة 150×8 + تلفزيون 80×6 + 6 لمبات 12×6 = 1200 + 480 + 432
     const header = screen.getByRole('region', { name: 'الأجهزة الكهربائية' })
-    expect(within(header).getByText(/٢.١١٢/)).toBeInTheDocument()
+    expect(within(header).getByText(/2.112/)).toBeInTheDocument()
   })
 
   it('قدرة اللوح تأتي من ألواح المتجر', () => {
@@ -122,7 +122,7 @@ describe('صفحة الحاسبة — النتيجة', () => {
     fireEvent.click(calcButton())
     const result = screen.getByRole('region', { name: 'المنظومة المقترحة' })
     expect(within(result).getByRole('heading', { name: 'المنظومة المقترحة' })).toBeInTheDocument()
-    expect(within(result).getByText('عدد الألواح (٥٥٠W)')).toBeInTheDocument()
+    expect(within(result).getByText('عدد الألواح (550W)')).toBeInTheDocument()
     expect(within(result).getByText('قدرة الإقلاع المطلوبة')).toBeInTheDocument()
     expect(screen.getByText(/كيف حُسبت هذه الأرقام/)).toBeInTheDocument()
     expect(screen.getByText('خطوات الحساب')).toBeInTheDocument()

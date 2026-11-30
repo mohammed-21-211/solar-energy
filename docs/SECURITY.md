@@ -39,7 +39,7 @@
 - لا `dangerouslySetInnerHTML` ولا `innerHTML` ولا `eval` في `src/`.
 - **توجيه ما بعد الدخول:** `safeRedirectPath` (`src/lib/safeRedirect.ts`، 3 اختبارات) يقبل مسارات داخلية فقط؛ كان المصدر `location.state` (لا يتحكم به مهاجم خارجي) لكنه صار محصّناً.
 - **`npm audit --omit=dev`:** 3 ثغرات متوسطة، كلها في `react-router-dom 6.30.3` / `@remix-run/router` («open redirect» عبر `//` أو `\` في `<Link>`/`navigate`). **لم تُرقَّ** لأن الإصلاح قفزة كبرى (نسخة 7). التطبيق لا يمرّر مدخلات المستخدم إلى `navigate`/`Link` سوى `from` أعلاه (محصّن الآن). **قرار الترقية لك** (يحتاج اختباراً بصرياً لكل المسارات).
-- **ترويسات HTTP (على الاستضافة، خارج الكود):** `Content-Security-Policy` (يسمح بـ `fonts.googleapis.com`/`fonts.gstatic.com` وبـ `https://<مشروعك>.supabase.co`)، `X-Content-Type-Options: nosniff`، `Referrer-Policy: strict-origin-when-cross-origin`، `X-Frame-Options: DENY`، `Strict-Transport-Security`. تُضبط في لوحة المنصة (Netlify/Vercel/Cloudflare) وتُختبر بعد النشر.
+- **ترويسات HTTP (على الاستضافة، خارج الكود):** `Content-Security-Policy` (الخط والصور محلية؛ يكفي السماح بـ `https://<مشروعك>.supabase.co`)، `X-Content-Type-Options: nosniff`، `Referrer-Policy: strict-origin-when-cross-origin`، `X-Frame-Options: DENY`، `Strict-Transport-Security`. تُضبط في لوحة المنصة (Netlify/Vercel/Cloudflare) وتُختبر بعد النشر.
 
 ## 5) النسخ الاحتياطي والاستعادة
 

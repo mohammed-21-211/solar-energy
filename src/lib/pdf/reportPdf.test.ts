@@ -40,11 +40,11 @@ const doc = (rows: number): ReportDoc => ({
 describe('cellText', () => {
   it('الأرقام الخام تُنسَّق بخانات العمود ولا تظهر فواصل عربية غير موجودة في الخط', () => {
     const t = doc(1).tables[0]
-    expect(cellText(t, 2, 1_000_000)).toBe('١,٠٠٠,٠٠٠')
-    expect(cellText(t, 1, 1.5)).toMatch(/^١\.٥$/)
+    expect(cellText(t, 2, 1_000_000)).toBe('1,000,000')
+    expect(cellText(t, 1, 1.5)).toMatch(/^1\.5$/)
     expect(cellText(t, 0, 'نص')).toBe('نص')
     expect(cellText(t, 0, null)).toBe('—')
-    expect(cellText(t, 2, -400000)).toBe('− ٤٠٠,٠٠٠') // السالب صريح لا علامة - مجرّدة
+    expect(cellText(t, 2, -400000)).toBe('− 400,000') // السالب صريح لا علامة - مجرّدة
   })
 })
 

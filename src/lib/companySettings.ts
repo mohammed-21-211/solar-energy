@@ -210,8 +210,8 @@ export function validateCompanySettings(s: CompanySettings): CompanyErrors {
   const e: CompanyErrors = {}
 
   if (s.name.trim().length < 2) e.name = 'أدخل اسم الشركة'
-  if (s.shortName.trim().length > 20) e.shortName = 'الاسم المختصر طويل (٢٠ حرفاً كحد أقصى)'
-  if (s.tagline.trim().length > 60) e.tagline = 'الوصف المختصر طويل (٦٠ حرفاً كحد أقصى)'
+  if (s.shortName.trim().length > 20) e.shortName = 'الاسم المختصر طويل (20 حرفاً كحد أقصى)'
+  if (s.tagline.trim().length > 60) e.tagline = 'الوصف المختصر طويل (60 حرفاً كحد أقصى)'
 
   if (!isHexColor(s.primaryColor)) e.primaryColor = 'أدخل لوناً بصيغة #RRGGBB'
   if (!isHexColor(s.accentColor)) e.accentColor = 'أدخل لوناً بصيغة #RRGGBB'

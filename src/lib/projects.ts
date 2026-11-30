@@ -429,7 +429,7 @@ export function projectErrorMessage(raw: string | null | undefined): string {
   if (/PROJECT_NOT_FOUND/.test(m)) return 'المشروع غير موجود'
   if (/STAGE_NOT_FOUND/.test(m)) return 'المرحلة غير موجودة'
   if (/NAME_REQUIRED/.test(m)) return 'أدخل اسم المشروع'
-  if (/TOO_MANY_STAGES/.test(m)) return 'الحد الأقصى ٣٠ مرحلة للمشروع'
+  if (/TOO_MANY_STAGES/.test(m)) return 'الحد الأقصى 30 مرحلة للمشروع'
   if (/FIELD_TOO_LONG/.test(m)) return 'أحد الحقول أطول من المسموح'
   if (/project_members_pkey/.test(m)) return 'العضو في فريق المشروع بالفعل'
   if (/project_members_member_fk|tickets_assignee_fk|RESTRICT setting/.test(m)) return 'هذا العضو مرتبط بمشاريع أو تذاكر صيانة ولا يُحذف. أرشِفه بدلاً من ذلك'

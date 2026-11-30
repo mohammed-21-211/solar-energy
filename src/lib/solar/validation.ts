@@ -46,7 +46,7 @@ export function validateLoad(load: LoadInput): LoadErrors {
   if (!Number.isFinite(load.hoursPerDay) || load.hoursPerDay < 0) {
     errors.hoursPerDay = 'أدخل ساعات صحيحة'
   } else if (load.hoursPerDay > LIMITS.hoursPerDay.max) {
-    errors.hoursPerDay = 'اليوم ٢٤ ساعة فقط'
+    errors.hoursPerDay = 'اليوم 24 ساعة فقط'
   }
   if (!Number.isFinite(load.quantity) || load.quantity < 1) {
     errors.quantity = 'العدد واحد على الأقل'

@@ -458,7 +458,7 @@ export async function generateQuotePdf(input: QuotePdfInput, options: QuotePdfOp
   pages.forEach((p, i) => {
     p.drawLine({ start: { x: MARGIN, y: MARGIN + 24 }, end: { x: RIGHT, y: MARGIN + 24 }, thickness: 0.5, color: HAIRLINE })
     painter.draw(p, content.footerLine, { x: RIGHT, y: MARGIN + 9, size: 8.5, color: MUTED })
-    painter.draw(p, pdfText(`صفحة ${new Intl.NumberFormat('ar-SY-u-nu-arab').format(i + 1)} من ${new Intl.NumberFormat('ar-SY-u-nu-arab').format(pages.length)}`),
+    painter.draw(p, pdfText(`صفحة ${new Intl.NumberFormat('ar-SY-u-nu-latn').format(i + 1)} من ${new Intl.NumberFormat('ar-SY-u-nu-latn').format(pages.length)}`),
       { x: MARGIN, y: MARGIN + 9, size: 8.5, color: MUTED, align: 'left' })
   })
 

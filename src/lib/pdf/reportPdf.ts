@@ -29,7 +29,7 @@ export interface ReportPdfOptions {
   now?: Date
 }
 
-const NF_ARAB = new Intl.NumberFormat('ar-SY-u-nu-arab')
+const NF_LATN = new Intl.NumberFormat('ar-SY-u-nu-latn')
 
 /** نص خلية للعرض: الأرقام الخام تُنسَّق بحسب خانات العمود */
 export function cellText(table: ReportTable, col: number, value: string | number | null | undefined): string {
@@ -211,11 +211,11 @@ export async function generateReportPdf(input: ReportPdfInput, options: ReportPd
   }
 
   // ===== التذييل وترقيم الصفحات =====
-  const generated = pdfText(new Intl.DateTimeFormat('ar-SY-u-nu-arab', { dateStyle: 'long' }).format(now))
+  const generated = pdfText(new Intl.DateTimeFormat('ar-SY-u-nu-latn', { dateStyle: 'long' }).format(now))
   pages.forEach((p, i) => {
     p.drawLine({ start: { x: MARGIN, y: MARGIN + 24 }, end: { x: RIGHT, y: MARGIN + 24 }, thickness: 0.5, color: HAIRLINE })
     painter.draw(p, `${companyName} — أُنشئ في ${generated}`, { x: RIGHT, y: MARGIN + 9, size: 8.5, color: MUTED })
-    painter.draw(p, pdfText(`صفحة ${NF_ARAB.format(i + 1)} من ${NF_ARAB.format(pages.length)}`), { x: MARGIN, y: MARGIN + 9, size: 8.5, color: MUTED, align: 'left' })
+    painter.draw(p, pdfText(`صفحة ${NF_LATN.format(i + 1)} من ${NF_LATN.format(pages.length)}`), { x: MARGIN, y: MARGIN + 9, size: 8.5, color: MUTED, align: 'left' })
   })
 
   return doc.save()

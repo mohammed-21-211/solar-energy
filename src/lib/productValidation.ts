@@ -99,7 +99,7 @@ export function validateProduct(form: ProductForm): ProductErrors {
   const e: ProductErrors = {}
 
   if (form.name.trim().length < 2) e.name = 'أدخل اسم المنتج'
-  if (form.description.trim().length < 10) e.description = 'أدخل وصفاً لا يقل عن ١٠ أحرف'
+  if (form.description.trim().length < 10) e.description = 'أدخل وصفاً لا يقل عن 10 أحرف'
 
   const price = parseNumber(form.price)
   if (price === null) e.price = 'أدخل سعر المنتج'

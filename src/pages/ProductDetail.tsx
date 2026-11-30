@@ -84,6 +84,12 @@ function ProductBody({ product }: { product: NonNullable<ReturnType<typeof usePr
     product.power_watts ? { label: 'القدرة', value: formatUnit(product.power_watts, 'W', 0) } : null,
     product.capacity_kwh ? { label: 'السعة', value: formatUnit(product.capacity_kwh, 'kWh', 2) } : null,
     product.voltage ? { label: 'الجهد', value: formatUnit(product.voltage, 'V', 0) } : null,
+    product.model ? { label: 'الموديل', value: product.model } : null,
+    product.warranty_months ? { label: 'الضمان', value: warrantyText(product.warranty_months) } : null,
+    // المواصفات الإضافية التي يدخلها المدير (مفتاح: قيمة)
+    ...Object.entries(product.specs ?? {})
+      .filter(([k, v]) => k.trim() && v !== null && v !== '')
+      .map(([k, v]) => ({ label: k, value: String(v) })),
   ].filter((s): s is { label: string; value: string } => Boolean(s))
 
   const inquiry = whatsappUrl(
@@ -188,4 +194,14 @@ function DetailSkeleton() {
       </div>
     </div>
   )
+}
+
+/** 24 ⇒ «سنتان»، 18 ⇒ «18 شهراً»، 120 ⇒ «10 سنوات» */
+function warrantyText(months: number): string {
+  if (months % 12 !== 0) return `${months} شهراً`
+  const y = months / 12
+  if (y === 1) return 'سنة واحدة'
+  if (y === 2) return 'سنتان'
+  if (y <= 10) return `${y} سنوات`
+  return `${y} سنة`
 }

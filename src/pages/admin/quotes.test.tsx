@@ -132,7 +132,7 @@ describe('قائمة العروض', () => {
     const acceptedRow = rowOf('زبون مقبول')
     expect(within(acceptedRow).getByText('مقبول')).toBeInTheDocument()
     // نسبة القبول: مقبول واحد وبلا مرفوض ⇒ 100%
-    expect(screen.getAllByText(/١٠٠٪|١٠٠%/).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/100\D?%/).length).toBeGreaterThan(0)
   })
 
   it('فلترة بالحالة', () => {
@@ -185,8 +185,8 @@ describe('محرّر العرض', () => {
 
     // 2,000,000 − 10% + 5% = 1,890,000
     const totals = screen.getByRole('complementary', { name: 'ملخص العرض' })
-    expect(totals.textContent).toMatch(/١٬٨٩٠٬٠٠٠/)
-    expect(totals.textContent).toMatch(/الخصم \(١٠%\)/)
+    expect(totals.textContent).toMatch(/1,890,000/)
+    expect(totals.textContent).toMatch(/الخصم \(10%\)/)
 
     fireEvent.click(screen.getByRole('button', { name: 'حفظ كمسودة' }))
     await waitFor(() => expect(actions.saveQuote).toHaveBeenCalledTimes(1))
@@ -361,7 +361,7 @@ describe('تفاصيل العرض', () => {
     setup({ status: 'sent', cost_total: 1500000 })
     const panel = screen.getByRole('region', { name: /الربح/ })
     expect(panel.textContent).toMatch(/لا يظهر في ملف PDF/)
-    expect(panel.textContent).toMatch(/٥٠٠/) // الربح 500,000
+    expect(panel.textContent).toMatch(/500/) // الربح 500,000
   })
 
   it('عرض غير موجود', () => {

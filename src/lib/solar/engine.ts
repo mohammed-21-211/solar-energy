@@ -142,7 +142,7 @@ export function calculateSystem(input: SolarSystemInput): SolarSystemResult {
     )
   }
   if (cfg.controllerType === 'pwm' && panel.installedWatts > 1000) {
-    warnings.push('منظّم PWM يهدر نحو ٢٠٪ من الطاقة؛ عند هذه القدرة يُنصح بمنظّم MPPT.')
+    warnings.push('منظّم PWM يهدر نحو 20% من الطاقة؛ عند هذه القدرة يُنصح بمنظّم MPPT.')
   }
   if (cfg.battery.depthOfDischarge !== undefined && cfg.battery.depthOfDischarge > chemistry.depthOfDischarge) {
     warnings.push(
@@ -151,7 +151,7 @@ export function calculateSystem(input: SolarSystemInput): SolarSystemResult {
     )
   }
   if (cfg.hasBattery && cfg.battery.autonomyDays >= 3 && cfg.battery.chemistry !== 'lithium') {
-    warnings.push('استقلالية ٣ أيام أو أكثر ببطاريات الرصاص تعني بنكاً كبيراً وثقيلاً؛ قارن تكلفته بالليثيوم.')
+    warnings.push('استقلالية 3 أيام أو أكثر ببطاريات الرصاص تعني بنكاً كبيراً وثقيلاً؛ قارن تكلفته بالليثيوم.')
   }
 
   // ⑨ الافتراضات المعروضة

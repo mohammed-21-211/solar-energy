@@ -66,8 +66,8 @@ describe('صفحة التحليلات', () => {
     renderPage()
     expect(await screen.findByTestId('sales-chart')).toBeInTheDocument()
     // الإيراد = 1,000,000 فقط (الملغى خارجاً) والإلغاءات = 1
-    expect(kpi('الإيراد (معادل ليرة)')).toHaveTextContent('١٬٠٠٠٬٠٠٠ ل.س')
-    expect(kpi('الإلغاءات')).toHaveTextContent('١')
+    expect(kpi('الإيراد (معادل ليرة)')).toHaveTextContent('1,000,000 ل.س')
+    expect(kpi('الإلغاءات')).toHaveTextContent('1')
     expect(screen.getAllByText('لوح 550W').length).toBeGreaterThan(0)
   })
 
@@ -128,7 +128,7 @@ describe('صفحة التحليلات', () => {
     }
     renderPage()
     fireEvent.click(screen.getByRole('tab', { name: 'التشغيل والصيانة' }))
-    expect(screen.getByText('1 متأخر عن موعد التسليم'.replace('1', '١'))).toBeInTheDocument()
+    expect(screen.getByText('1 متأخر عن موعد التسليم')).toBeInTheDocument()
     expect(screen.getByText('سارية الآن')).toBeInTheDocument()
   })
 
