@@ -7,12 +7,13 @@ import PasswordInput from '../components/site/PasswordInput'
 import { Field, Input } from '../components/ui/Field'
 import Button from '../components/ui/Button'
 import { emailError } from '../lib/authValidation'
+import { safeRedirectPath } from '../lib/safeRedirect'
 
 export default function Login() {
   const { signIn, user } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
-  const from = (location.state as { from?: { pathname: string } } | null)?.from?.pathname ?? '/'
+  const from = safeRedirectPath((location.state as { from?: { pathname: string } } | null)?.from?.pathname)
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
