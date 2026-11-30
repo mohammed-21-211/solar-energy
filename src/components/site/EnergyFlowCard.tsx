@@ -55,17 +55,16 @@ export default function EnergyFlowCard() {
         {/* مخطط التدفق */}
         <div className="relative mt-4 aspect-[400/270]" aria-hidden>
           <svg viewBox="0 0 400 270" className="absolute inset-0 w-full h-full overflow-visible">
-            <defs>
-              <filter id="flow-glow" x="-50%" y="-50%" width="200%" height="200%">
-                <feGaussianBlur stdDeviation="3" result="b" />
-                <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
-              </filter>
-            </defs>
             {PATHS.map((p, i) => (
               <g key={i}>
                 <path d={p.d} fill="none" stroke="rgb(255 255 255 / 0.12)" strokeWidth="3" strokeLinecap="round" />
-                <path d={p.d} fill="none" stroke={p.color} strokeWidth="3" strokeLinecap="round" strokeDasharray="2 12" className="flow-dash" filter="url(#flow-glow)" />
-                <circle r="4.5" fill={p.color} filter="url(#flow-glow)">
+                {/* التوهّج بخط عريض شفاف بدل فلتر SVG (الفلتر يُعاد رسمه كل إطار ويثقل الصفحة) */}
+                <path d={p.d} fill="none" stroke={p.color} strokeOpacity="0.18" strokeWidth="9" strokeLinecap="round" />
+                <path d={p.d} fill="none" stroke={p.color} strokeWidth="3" strokeLinecap="round" strokeDasharray="2 12" className="flow-dash" />
+                <circle r="9" fill={p.color} fillOpacity="0.2">
+                  <animateMotion dur={p.dur} repeatCount="indefinite" path={p.d} />
+                </circle>
+                <circle r="4.5" fill={p.color}>
                   <animateMotion dur={p.dur} repeatCount="indefinite" path={p.d} />
                 </circle>
               </g>

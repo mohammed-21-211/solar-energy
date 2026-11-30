@@ -19,7 +19,7 @@
       if (location.pathname === '/') {
         var l = document.createElement('link');
         l.rel = 'preload'; l.as = 'image'; l.fetchPriority = 'high';
-        l.setAttribute('imagesrcset', '/hero/hero-768.webp 768w, /hero/hero-1280.webp 1280w, /hero/hero-1920.webp 1920w');
+        l.setAttribute('imagesrcset', '/hero/hero-768.webp 768w, /hero/hero-1280.webp 1280w, /hero/hero-1440.webp 1440w, /hero/hero-1920.webp 1920w');
         l.setAttribute('imagesizes', '100vw');
         l.href = '/hero/hero-1280.webp';
         document.head.appendChild(l);
@@ -44,7 +44,7 @@
          تظهر فقط عند فتح الموقع على الرئيسية (الصنف on-home)؛ التنسيق في src/index.css -->
     <script>
       if (location.pathname === '/') {
-        document.currentScript.insertAdjacentHTML('afterend', '<div id="home-hero-bg" aria-hidden="true"><div class="hero-parallax"><img src="/hero/hero-1280.webp" srcset="/hero/hero-768.webp 768w, /hero/hero-1280.webp 1280w, /hero/hero-1920.webp 1920w" sizes="100vw" alt="" fetchpriority="high" class="ken-burns"></div></div>');
+        document.currentScript.insertAdjacentHTML('afterend', '<div id="home-hero-bg" aria-hidden="true"><div class="hero-parallax"><img src="/hero/hero-1280.webp" srcset="/hero/hero-768.webp 768w, /hero/hero-1280.webp 1280w, /hero/hero-1440.webp 1440w, /hero/hero-1920.webp 1920w" sizes="100vw" alt="" fetchpriority="high" class="ken-burns"></div></div>');
       }
     </script>
     <div id="root">
