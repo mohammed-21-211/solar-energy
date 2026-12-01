@@ -11,6 +11,7 @@ import Home from './pages/Home'
 import ProtectedRoute from './components/ProtectedRoute'
 import Loader from './components/Loader'
 import RequireAccess from './components/RequireAccess'
+import RecoveryRedirect from './components/RecoveryRedirect'
 import { SECTION_ACCESS, type AdminSection } from './lib/adminAccess'
 
 // --- الصفحات — تُحمَّل عند الطلب (Code splitting) لتسريع التحميل الأول ---
@@ -75,6 +76,8 @@ export default function App() {
     <AuthProvider>
       <CartProvider>
         <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+
+          <RecoveryRedirect />
 
           {/* إشعارات Toast عربية وموجهة RTL */}
           <Toaster
