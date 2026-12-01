@@ -114,7 +114,10 @@ export default function Footer() {
           </div>
         </div>
 
-        <p className="pt-6 text-xs text-white/60">© <span className="nums">{year}</span> {company.name} · جميع الحقوق محفوظة</p>
+        <div className="pt-6 flex flex-wrap items-center justify-between gap-3 text-xs text-white/60">
+          <p>© <span className="nums">{year}</span> {company.name} · جميع الحقوق محفوظة</p>
+          <Link to="/privacy" className="hover:text-white underline-offset-4 hover:underline">سياسة الخصوصية</Link>
+        </div>
       </div>
     </footer>
   )
