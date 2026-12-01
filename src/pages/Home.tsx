@@ -242,7 +242,7 @@ function Hero({ consultUrl }: { consultUrl: string | null }) {
         aria-hidden
       />
 
-      <div className="hero-fade site-container w-full pt-32 pb-28 lg:pt-36 grid gap-12 lg:grid-cols-12 lg:items-center">
+      <div className="hero-fade site-container w-full pt-32 pb-28 lg:pt-36 grid gap-10 lg:gap-12 lg:grid-cols-12 lg:items-center">
         <div className="lg:col-span-7">
           <p className={`${a('hero-in')} inline-flex items-center gap-2 rounded-full glass-dark px-4 py-1.5 text-sm font-medium text-white/90`} style={delay(100)}>
             <span className="relative flex w-2.5 h-2.5" aria-hidden>
@@ -291,8 +291,8 @@ function Hero({ consultUrl }: { consultUrl: string | null }) {
           </ul>
         </div>
 
-        {/* بطاقة زجاجية: مكوّنات المنظومة (توضيحية) */}
-        <div className="hidden lg:block lg:col-span-5">
+        {/* بطاقة زجاجية: مكوّنات المنظومة (توضيحية) — على الجوال تحت النص، وعلى الحاسوب على اليسار */}
+        <div className="w-full max-w-md mx-auto lg:max-w-none lg:mx-0 lg:col-span-5">
           <div className="hero-in" style={delay(800)}>
             <EnergyFlowCard />
           </div>
