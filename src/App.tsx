@@ -19,6 +19,7 @@ import { SECTION_ACCESS, type AdminSection } from './lib/adminAccess'
 const Shop              = lazy(() => import('./pages/Shop'))
 const ProductDetail     = lazy(() => import('./pages/ProductDetail'))
 const Contact           = lazy(() => import('./pages/Contact'))
+const Privacy           = lazy(() => import('./pages/Privacy'))
 const ForgotPassword    = lazy(() => import('./pages/ForgotPassword'))
 const ResetPassword     = lazy(() => import('./pages/ResetPassword'))
 const Calculator        = lazy(() => import('./pages/Calculator'))
@@ -108,6 +109,7 @@ export default function App() {
               <Route path="shop"       element={<Shop />} />
               <Route path="shop/:id"   element={<ProductDetail />} />
               <Route path="contact"    element={<Contact />} />
+              <Route path="privacy"    element={<Privacy />} />
               <Route path="calculator" element={<Calculator />} />
               <Route path="cart"       element={<Cart />} />
 
