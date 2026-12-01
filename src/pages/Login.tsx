@@ -8,16 +8,25 @@ import { Field, Input } from '../components/ui/Field'
 import Button from '../components/ui/Button'
 import { emailError } from '../lib/authValidation'
 import { safeRedirectPath } from '../lib/safeRedirect'
+import { oauthErrorFromUrl } from '../lib/oauth'
+import GoogleSignIn from '../components/site/GoogleSignIn'
 
 export default function Login() {
   const { signIn, user } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
-  const from = safeRedirectPath((location.state as { from?: { pathname: string } } | null)?.from?.pathname)
+  // الوجهة: من الحالة (تحويل داخلي) أو من ?next= (العودة من Google)
+  const from = safeRedirectPath(
+    (location.state as { from?: { pathname: string } } | null)?.from?.pathname
+      ?? new URLSearchParams(location.search).get('next'),
+  )
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [errors, setErrors] = useState<{ email?: string; password?: string; form?: string }>({})
+  const [errors, setErrors] = useState<{ email?: string; password?: string; form?: string }>(() => {
+    const oauthError = oauthErrorFromUrl(location.search, location.hash)
+    return oauthError ? { form: oauthError } : {}
+  })
   const [isLoading, setIsLoading] = useState(false)
 
   if (user) return <Navigate to={from} replace />
@@ -52,6 +61,7 @@ export default function Login() {
     >
       <form noValidate onSubmit={handleSubmit} className="space-y-5">
         {errors.form && <p role="alert" className="rounded-lg bg-danger-50 border border-danger-200 px-4 py-3 text-sm text-danger-700">{errors.form}</p>}
+        <GoogleSignIn next={from} />
         <Field label="البريد الإلكتروني" error={errors.email}>
           <Input type="email" autoComplete="email" dir="ltr" value={email} onChange={e => setEmail(e.target.value)} placeholder="name@example.com" />
         </Field>

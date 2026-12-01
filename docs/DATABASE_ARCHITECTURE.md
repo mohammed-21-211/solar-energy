@@ -447,3 +447,13 @@ select version, name from supabase_migrations.schema_migrations order by version
 - **تحقّق حيّ بعد التطبيق:** صفر سياسات أو دوال قسم تشترط `is_org_admin` خارج المقصود؛ 12 Trigger تدقيق؛ 54 تعريفاً أصلياً محفوظاً؛ `audit_log` و`staff_roles` بـ `SELECT` فقط لـ authenticated؛ `rbac_original` بلا أي صلاحية API؛ أعمدة التكلفة في العروض غير مقروءة؛ `save_quote` معدَّل.
 - **تشديد بعد التطبيق:** سُحب تنفيذ الدوال الإدارية الخمس (`find_user_by_email, list_staff, set_staff_role, get_quote_costs, my_access`) من PUBLIC وanon (كان الافتراضي يتيحه وإن رفضته الدالة داخلياً)؛ طُبّق حياً وثُبّت في ملف الترحيل، والبصمة ما زالت متطابقة.
 
+
+### 2026-12-01: تطبيق الترحيل 14 (إشعارات لوحة التحكم) بموافقة صاحب المشروع
+- **كائنات جديدة (داخل schema المشروع فقط):** جدولا `notifications` و`notification_reads`؛ دوال `orders_notify_after_insert` (Trigger)، `notifications_unread_count`، `mark_notifications_read`، `mark_all_notifications_read`؛ Trigger `orders_notify_new` على `orders` (AFTER INSERT، فقط `channel = 'online'`).
+- **الصلاحيات:** القراءة لمن يقرأ القسم `area` (الطلبات → `sales`): المالك/المدير، مدير التشغيل، المبيعات، المحاسب، المشاهد. الفني والعميل لا يرون شيئاً. لا كتابة مباشرة لأي دور؛ حالة القراءة لكل مستخدم على حدة وتُكتب عبر الدالتين فقط.
+- **تنظيف:** الإشعارات الأقدم من 180 يوماً تُحذف عند وصول إشعار جديد للمؤسسة.
+- **لا Realtime:** الواجهة تحدّث كل 30 ثانية وعند العودة للتبويب، فلا حاجة لتعديل `supabase_realtime` (كائن مشترك على مستوى المشروع).
+- **جُرّب محلياً (PGlite):** `notifications.mjs` 34 فحصاً + `security.mjs` 31 + `run.mjs` 699 + `install.mjs` 14، والتدقيق الأمني صفر مخالفات.
+- **التطبيق:** بصمة `isolation_fingerprint.sql` قبل/بعد، `supabase db query --linked -f supabase/migrations/20260711000014_notifications.sql`، بلا `db push`.
+- **التراجع:** `supabase/rollback/20260711_notifications_down.sql`.
+- **طُبّق 2026-12-01:** فحص حيّ قبل التطبيق (قراءة فقط) بلا تعارض أسماء؛ بصمة `isolation_fingerprint.sql` قبل وبعد **متطابقة**؛ `security_audit.sql` الحيّ فارغ. تحقّق سلوكي داخل معاملة تراجعت (ROLLBACK): طلب متجر تجريبي ولّد إشعاراً واحداً، المالك يراه، العدّاد 1 ثم 0 بعد «تعليم الكل»، والزائر بلا صلاحية على الجدول أو الدوال؛ لا بقايا بعد التراجع.

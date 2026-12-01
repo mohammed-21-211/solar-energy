@@ -8,6 +8,7 @@ import { useAuth } from '../../context/AuthContext'
 import Logo from '../Logo'
 import Loader from '../Loader'
 import ThemeToggle from '../ui/ThemeToggle'
+import NotificationsBell from './NotificationsBell'
 import { visibleNav, buildBreadcrumbs } from './navigation'
 import { roleLabel } from '../../lib/permissions'
 
@@ -194,6 +195,7 @@ function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
           </ol>
         </nav>
 
+        <NotificationsBell />
         <ThemeToggle />
         <UserMenu />
       </div>

@@ -46,7 +46,7 @@ const bootstrap = file('supabase/bootstrap/01_standalone_shared_tables.sql')
 await db.exec(bootstrap)
 const migrations = readdirSync(`${REPO}/supabase/migrations`).sort()
 for (const f of migrations) await db.exec(file(`supabase/migrations/${f}`))
-ok(`طُبّقت ${migrations.length} ترحيلاً على قاعدة فارغة بلا خطأ`, migrations.length === 13)
+ok(`طُبّقت ${migrations.length} ترحيلاً على قاعدة فارغة بلا خطأ`, migrations.length === 14)
 
 // إعادة تشغيل التمهيد آمنة
 let rerun = true
