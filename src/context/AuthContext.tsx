@@ -5,6 +5,7 @@ import type { UserProfile } from '../types'
 import {
   canRead as permCanRead, canWrite as permCanWrite, fallbackPermissions, parseAccess, type AccessRole,
 } from '../lib/permissions'
+import { oauthRedirectUrl } from '../lib/oauth'
 
 // ======================================================
 // سياق المصادقة (Authentication Context)
@@ -29,6 +30,8 @@ interface AuthContextValue {
   canReadArea: (area: string) => boolean
   signIn: (email: string, password: string) => Promise<{ error: string | null }>
   signUp: (email: string, password: string, fullName: string, phone?: string) => Promise<{ error: string | null }>
+  /** يحوّل المتصفح إلى Google ثم يعود إلى /login?next=<next> */
+  signInWithGoogle: (next: string) => Promise<{ error: string | null }>
   signOut: () => Promise<void>
   refreshProfile: () => Promise<void>
   /** يرسل رابط إعادة تعيين كلمة المرور إلى البريد (يعود إلى /reset-password) */
@@ -131,6 +134,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { error: null }
   }
 
+  const signInWithGoogle = async (next: string) => {
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        // يجب أن يطابق Redirect URLs في إعدادات Auth بمشروع Supabase (مثل https://example.com/**)
+        redirectTo: oauthRedirectUrl(window.location.origin, next),
+        queryParams: { prompt: 'select_account' },
+      },
+    })
+    return { error: error?.message ?? null }
+  }
+
   const signOut = async () => {
     await supabase.auth.signOut()
     setIsPasswordRecovery(false)
@@ -163,7 +178,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const canReadArea = (area: string) => permCanRead(permissions, area)
 
   return (
-    <AuthContext.Provider value={{ user, profile, session, isLoading, isAdmin, isStaff, accessRole, permissions, can, canReadArea, signIn, signUp, signOut, refreshProfile, requestPasswordReset, updatePassword, isPasswordRecovery }}>
+    <AuthContext.Provider value={{ user, profile, session, isLoading, isAdmin, isStaff, accessRole, permissions, can, canReadArea, signIn, signUp, signInWithGoogle, signOut, refreshProfile, requestPasswordReset, updatePassword, isPasswordRecovery }}>
       {children}
     </AuthContext.Provider>
   )

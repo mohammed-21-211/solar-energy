@@ -8,6 +8,7 @@ import { Field, Input } from '../components/ui/Field'
 import Button from '../components/ui/Button'
 import { MIN_PASSWORD, validateRegister, type RegisterErrors, type RegisterForm } from '../lib/authValidation'
 import { safeRedirectPath } from '../lib/safeRedirect'
+import GoogleSignIn from '../components/site/GoogleSignIn'
 
 export default function Register() {
   const { signUp, user } = useAuth()
@@ -64,6 +65,7 @@ export default function Register() {
     >
       <form noValidate onSubmit={handleSubmit} className="space-y-5">
         {errors.form && <p role="alert" className="rounded-lg bg-danger-50 border border-danger-200 px-4 py-3 text-sm text-danger-700">{errors.form}</p>}
+        <GoogleSignIn next={from} label="التسجيل بحساب Google" />
         <Field label="الاسم الكامل" required error={errors.fullName}>
           <Input autoComplete="name" value={form.fullName} onChange={e => set('fullName')(e.target.value)} />
         </Field>
